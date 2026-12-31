@@ -18,7 +18,7 @@ import tempfile
 import time
 from hardware import collect
 from build import VARIANTS, NEW_GROUPS
-from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS
+from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -38,6 +38,8 @@ CASES = {
     "retro64-015": ("retro64_015_libretro.so", "next-internal.opt"),
     "retro64-lto": ("retro64_lto_libretro.so", "next-internal.opt"),
     "retro64-pgo": ("retro64_pgo_libretro.so", "next-internal.opt"),
+    "retro64-030": ("retro64_030_libretro.so", "next-internal.opt"),
+    **{"retro64-" + k: ("retro64_" + k + "_libretro.so", "next-internal.opt") for k in DEEP_GROUPS},
     "retro64-020": ("retro64_020_libretro.so", "next-internal.opt"),
     **{"retro64-" + k + "020": ("retro64_" + k + "020_libretro.so", "next-internal.opt") for k in BASE_GROUPS},
     **{"retro64-" + k + "030": ("retro64_" + k + "030_libretro.so", "next-internal.opt") for k in ADVANCED_GROUPS},
@@ -57,6 +59,8 @@ def verify_optimized_build(dist, labels):
              "retro64-014-instrumented": "reference-014-instrumented",
              "retro64-optimized-instrumented": "optimized-instrumented",
              "retro64-lto": "optimized-lto"}
+    names["retro64-030"]="reference-030"
+    names.update({"retro64-" + k: k for k in DEEP_GROUPS})
     names["retro64-020"]="reference-020"
     names.update({"retro64-" + k + "020": k + "020" for k in BASE_GROUPS})
     names.update({"retro64-" + k + "030": k + "030" for k in ADVANCED_GROUPS})
@@ -92,7 +96,7 @@ def verify_optimized_build(dist, labels):
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
                 item.get("sha256") != digest(dist / CASES[label][0])):
-            raise ValueError(f"{label}: stale or unverified 0.3.0 build; rebuild the variant.")
+            raise ValueError(f"{label}: stale or unverified 0.4.0 build; rebuild the variant.")
         if item.get("compiler"):
             compilers.add(item["compiler"])
         binaries[label] = item.get("sha256")
@@ -224,13 +228,21 @@ def terminate(p):
         os.killpg(p.pid, signal.SIGKILL)
         p.wait()
     except ProcessLookupError:
-        pass
+        p.wait()
+
+
+def completion_confirmed(path, expected):
+    try:
+        return path.read_text().strip() == str(expected)
+    except OSError:
+        return False
 
 
 def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
     folder = output / f"{repetition:02d}-{label}"
     folder.mkdir()
     trace = folder / "trace.csv"
+    done = folder / "profile-complete.txt"
     shutil.copy2(profile, folder / "requested-core-options.opt")
     result = {"case": label, "repeat": repetition, "mode": a.mode,
               "core_sha256": digest(core), "profile_sha256": digest(profile), "status": "failed"}
@@ -272,6 +284,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         env = os.environ.copy()
         env.update(RETRO64_TARGET_CORE=str(core), RETRO64_PROFILE_OUT=str(trace),
                    RETRO64_PROFILE_MAX_RUNS=str(a.frames),
+                   RETRO64_PROFILE_DONE=str(done),
                    XDG_CONFIG_HOME=str(private / "config"), XDG_CACHE_HOME=str(private / "cache"),
                    XDG_DATA_HOME=str(private / "data"))
         env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
@@ -286,6 +299,8 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         wall = time.monotonic()
         peak = None
+        completion_seen = None
+        stopped_by_runner = False
         with (folder / "retroarch.log").open("w") as log:
             p = subprocess.Popen(cmd, env=env, cwd=private, stdout=log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
@@ -294,7 +309,17 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                     sample = process_peak_kib(p.pid)
                     if sample is not None:
                         peak = max(peak or 0, sample)
-                    if time.monotonic() - wall > a.timeout:
+                    now = time.monotonic()
+                    if completion_seen is None and completion_confirmed(done, a.frames):
+                        completion_seen = now
+                    # Some frontends unload content but stay at their menu.
+                    # Allow normal teardown, then stop only this child session.
+                    if completion_seen is not None and now - completion_seen >= 1.0:
+                        if p.poll() is None:
+                            stopped_by_runner = True
+                            terminate(p)
+                        break
+                    if completion_seen is None and now - wall > a.timeout:
                         terminate(p)
                         result["error"] = "timeout"
                         break
@@ -309,14 +334,24 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                                            before.ru_utime - before.ru_stime))
         result["process_cpu_percent_one_core"] = (
             result["process_cpu_seconds"] / result["wall_seconds"] * 100)
-        if p.returncode == 0 and "error" not in result:
-            try:
-                result.update(summarize_trace(trace, a.warmup, a.frames))
-                if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
-                    result.update(summarize_internal(folder / "internal.json", a.warmup, a.frames))
-                result["status"] = "measured_pending_visual_validation"
-            except (OSError, ValueError, KeyError) as e:
-                result["error"] = str(e)
+        completed = completion_confirmed(done, a.frames)
+        result["completion_confirmed"] = completed
+        result["shutdown"] = ("runner_sigkill" if stopped_by_runner and p.returncode == -signal.SIGKILL
+                              else "runner_stop" if stopped_by_runner
+                              else "frontend_exit")
+        result["shutdown_tail_seconds_sampled"] = (
+            time.monotonic() - completion_seen if completion_seen is not None else None)
+        if (p.returncode == 0 or (stopped_by_runner and p.returncode == -signal.SIGTERM)) and "error" not in result:
+            if not completed:
+                result["error"] = "Missing completion marker; rebuild profiler or inspect premature exit."
+            else:
+                try:
+                    result.update(summarize_trace(trace, a.warmup, a.frames))
+                    if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
+                        result.update(summarize_internal(folder / "internal.json", a.warmup, a.frames))
+                    result["status"] = "measured_pending_visual_validation"
+                except (OSError, ValueError, KeyError) as e:
+                    result["error"] = str(e)
         elif "error" not in result:
             result["error"] = "RetroArch did not exit successfully; see retroarch.log"
     (folder / "result.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

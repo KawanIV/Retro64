@@ -1,0 +1,14 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-rsp-hle/src/alist.c": {
+      "sha256": "8f05b4494b9bbf76771d945a4371de30968cbd5c5f68977ba3250bfc86b21f2e",
+      "changes": [
+        {
+          "old": "        *sample(hle, opos++) = clamp_s16( (\n            (*sample(hle, ipos    ) * lut[0]) +\n            (*sample(hle, ipos + 1) * lut[1]) +\n            (*sample(hle, ipos + 2) * lut[2]) +\n            (*sample(hle, ipos + 3) * lut[3]) ) >> 15);",
+          "new": "#ifdef R64_AUDIO_SSE2\n        // Logical halfwords are stored as [1,0,3,2] in little-endian DMEM.\n        // The actual LUT has bounded sums of absolute coefficients, so\n        // both pair sums and the final sum fit signed 32 bits.\n        if (!(ipos & 1U) && ipos <= 2044U) {\n            __m128i v=_mm_loadl_epi64((const __m128i*)(hle->alist_buffer+2U*ipos));\n            __m128i c=_mm_loadl_epi64((const __m128i*)lut);\n            v=_mm_shufflelo_epi16(v,_MM_SHUFFLE(2,3,0,1));\n            __m128i sum=_mm_madd_epi16(v,c);\n            int32_t acc=_mm_cvtsi128_si32(_mm_add_epi32(sum,_mm_srli_si128(sum,4)));\n            *sample(hle, opos++)=clamp_s16(acc>>15);\n        } else\n#endif\n        {\n        *sample(hle, opos++) = clamp_s16( (\n            (*sample(hle, ipos    ) * lut[0]) +\n            (*sample(hle, ipos + 1) * lut[1]) +\n            (*sample(hle, ipos + 2) * lut[2]) +\n            (*sample(hle, ipos + 3) * lut[3]) ) >> 15);\n        }"
+        }
+      ]
+    }
+  }
+}

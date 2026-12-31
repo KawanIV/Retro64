@@ -1,4 +1,14 @@
 # Changelog
+## 0.4.0 — VR4300, RSP e TMEM — 2026-12-31
+- JIT: máscara de vítimas mapeadas no alocador; imediatos compactos de acumulador.
+- Fastmem x86-64: LB/LBU/LH/LHU/LW/LWU/LD constantes com guardas e fallback.
+- RSP HLE: reamostragem SSE2 bit-exata e somas de identificação sobre prefixos reaproveitados.
+- DMA SP: memcpy de segmentos alinhados e contíguos, com callbacks e eventos preservados.
+- CXD4 LLE: expansão de flags VCO/VCC/VCE com SSE2.
+- TMEM: inversão de bytes e interleave de palavras em blocos SSE2.
+- Hotfix de encerramento automático, histórico de 115 execuções e novos testes diferenciais.
+- Desempenho integral e compatibilidade com jogos aguardam benchmark real.
+
 ## 0.3.0 — Advanced Dynarec & Microcode Optimization — 2026-12-31
 - SSE2 para busca de registradores, constantes e cache de links.
 - Emissão x86-64 compacta, SETcc/MOVZX e fastmem LW constante protegido.

@@ -187,5 +187,20 @@ void retro_run(void) {
         (unsigned long long)atomic_load_explicit(&audio_accepted, memory_order_relaxed));
     if (!uselocale(previous_locale)) fail("failed to restore numeric locale");
     if (written < 0) fail("failed to write trace");
-    if (max_runs && index_run == max_runs) frontend_env(7 /* RETRO_ENVIRONMENT_SHUTDOWN */, NULL);
+    if (max_runs && index_run >= max_runs) {
+        /* Publish completion only after every requested row is visible. Flush
+         * any overrun too, so the runner can reject an ignored shutdown. */
+        if (fflush(trace)) fail("failed to flush completed trace");
+        if (index_run == max_runs) {
+            const char *done = getenv("RETRO64_PROFILE_DONE");
+            if (done) {
+                if (done[0] != '/') fail("completion path must be absolute");
+                FILE *marker = fopen(done, "wx");
+                if (!marker) fail("failed to create completion marker");
+                if (fprintf(marker, "%llu\n", (unsigned long long)index_run) < 0 ||
+                    fclose(marker)) fail("failed to write completion marker");
+            }
+            frontend_env(7 /* RETRO_ENVIRONMENT_SHUTDOWN */, NULL);
+        }
+    }
 }

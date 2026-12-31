@@ -1,13 +1,9 @@
-feat(retro64): aprimora dynarec VR4300 e microcódigos RSP na versão 0.3.0
+feat(retro64): otimiza recompilador VR4300, RSP e TMEM na versão 0.4.0
 
-- Vetoriza buscas de registradores e evita passes vazios de constantes
-- Compacta imediatos x86-64 e materializa comparações com SETcc/MOVZX
-- Especializa LW constante e alinhado com guardas RDRAM/RIP
-- Evita duplicatas no cache de blocos e corrige cálculos com registrador ausente
-- Reestrutura cache HLE com capacidade limitada e identidade de conteúdo
-- Acelera checksum de microcódigo e roteamento vetorial CXD4 com SSE2
-- Valida microcódigos gráficos por conteúdo e limita cache GLideN64
-- Protege parser de identificação e leitura antecipada de comando
-- Adiciona perfil diagnóstico de endereços JIT e treinamento GCC PGO nativo
-- Preserva histórico de 105 execuções e comparação Next versus candidato
-- Amplia testes diferenciais e execução de código x86-64 gerado
+- Reduz busca de vítimas no alocador de registradores x86-64
+- Compacta instruções ALU imediatas e amplia fastmem para loads inteiros
+- Vetoriza reamostragem de áudio HLE e expansão de flags CXD4
+- Reutiliza prefixos na identificação de microcódigos e acelera DMA SP
+- Vetoriza conversões e interleave de TMEM com fallback preservado
+- Integra hotfix de encerramento automático e testes diferenciais
+- Mantém benchmark Next versus candidato e histórico de resultados

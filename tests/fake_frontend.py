@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic frontend used exclusively by the tests; never use for real benchmarks."""
 import ctypes as c
+import os
 import sys
 import time
 
@@ -56,7 +57,7 @@ frames = int(sys.argv[sys.argv.index("--max-frames")+1])
 for i in range(frames):
     proxy.retro_run()
     time.sleep(.001)
-    if shutdown:
+    if shutdown and os.environ.get("RETRO64_TEST_FRONTEND_MODE") != "overrun":
         frames = i + 1
         break
 assert len(video_events) == frames and len(audio_events) == frames
@@ -70,3 +71,8 @@ proxy.retro_unserialize.restype = c.c_bool
 assert proxy.retro_unserialize(buf,len(buf))
 proxy.retro_unload_game()
 proxy.retro_deinit()
+
+# Simulate RetroArch unloading content but never leaving the menu.
+if os.environ.get("RETRO64_TEST_FRONTEND_MODE") == "menu":
+    while True:
+        time.sleep(1)

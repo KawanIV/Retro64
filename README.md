@@ -1,15 +1,15 @@
-# Retro64 0.3.0 — Advanced Dynarec & Microcode Optimization
+# Retro64 0.4.0 — VR4300, RSP e TMEM
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.3.0
+## Atualização 0.4.0
 
-Quatro novos grupos sobre a base 0.2.0: recompilador VR4300 x86-64,
-identificação HLE de microcódigos, roteamento vetorial SSE2 no RSP CXD4
-(LLE), cache de microcódigos gráficos GLideN64. Inclui perfil diagnóstico
-de endereços MIPS e treinamento GCC PGO opcional. O núcleo permanece C/C++;
+Cinco grupos de otimização do código-fonte em cima da 0.3.0: alocador
+VR4300 e emissor x86-64, fastmem de loads inteiros, reamostragem RSP,
+identificação de microcódigos/DMA/flags LLE e conversões TMEM. O hotfix de
+encerramento do benchmark já está incorporado. A base C/C++ permanece;
 Rust continua no calibrador independente.
 
 Extraia o ZIP em ~/Projetos mesclando com a pasta Retro64 existente.
@@ -23,14 +23,17 @@ python3 scripts/benchmark.py "../Super Mario 64 (USA).z64"
 ```
 
 Somente Next e Retro64 atual são compilados e comparados por padrão.
+Se o Next de referência já estiver compilado com o mesmo ambiente,
+`bash build.sh --target optimized --jobs 4 --offline` recompila só o candidato e o proxy.
 São cinco rodadas alternadas, com 18.000 chamadas retro_run por execução,
-1.800 de aquecimento e perfil idêntico em throughput. O proxy solicita
-encerramento na chamada exata; contagens divergentes continuam inválidas.
+1.800 de aquecimento e perfil idêntico em throughput. O proxy grava o marcador de conclusão e solicita
+encerramento na chamada exata; se o frontend ficar no menu, o runner o encerra.
+Contagens divergentes continuam inválidas.
 Se a imagem ou fontes não existirem, retire --offline.
 Pasta de logs: results/<data-hora>/ (compacte somente a última).
 
 Alvos adicionais, nunca obrigatórios para atualização:
-- `isolation`: 0.2.0, quatro grupos 0.3.0 isolados e candidato.
+- `isolation`: 0.3.0, cinco grupos 0.4.0 isolados e candidato.
 - `legacy-isolation`: 0.1.4, geometria, shaders e 0.1.5 completo.
 - `diagnostics`: Next e Retro64 atual com instrumentação interna.
 - `optimized-lto`: candidato atual com LTO experimental.
@@ -39,9 +42,9 @@ Alvos adicionais, nunca obrigatórios para atualização:
 - Rust opcional: `bash scripts/build-rust.sh`, seguido de
   `dist/retro64-calibrate results/<data-hora>/calibration.tsv`.
 
-Veja [as alterações e validação](docs/OTIMIZACAO_0.3.0.md) e
+Veja [as alterações e validação](docs/OTIMIZACAO_0.4.0.md) e
 [o mapa da arquitetura N64](docs/ARQUITETURA_OTIMIZACOES_N64.md).
-O histórico agregado de 105 execuções está em benchmarks/history.csv.
+O histórico agregado de 115 execuções está em benchmarks/history.csv.
 Não há ROMs, binários ou árvores upstream completas no ZIP.
 
 ## 1. Compilar no Windows com Docker Desktop
@@ -92,14 +95,14 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato completo 0.3.0 (sem instrumentação interna) |
+| retro64_libretro.so | candidato completo 0.4.0 (sem instrumentação interna) |
 | retro64_014_libretro.so | referência 0.1.4 recompilada |
 | retro64_geometry_libretro.so | 0.1.4 + somente geometria (legacy-isolation) |
 | retro64_shader_libretro.so | 0.1.4 + somente shaders (legacy-isolation) |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
 | retro64_instrumented_libretro.so | referência diagnóstica sem otimizações |
 | retro64_014_instrumented_libretro.so | referência 0.1.4 instrumentada |
-| retro64_optimized_instrumented_libretro.so | candidato 0.3.0 instrumentado |
+| retro64_optimized_instrumented_libretro.so | candidato 0.4.0 instrumentado |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 
@@ -124,7 +127,7 @@ python3 scripts/benchmark.py "/caminho/para/jogo.z64"
 
 O padrão executa cinco rodadas em ordem rotativa:
 1. Mupen64Plus-Next + GLideN64.
-2. Retro64 0.3.0 + GLideN64.
+2. Retro64 0.4.0 + GLideN64.
 
 ParaLLEl-N64 permanece disponível como referência opcional, com os alvos e casos explícitos.
 

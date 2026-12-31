@@ -55,3 +55,35 @@ O proxy ainda não é certificado para todos os núcleos e drivers.
 - Em caso de baixa variabilidade, ganhos pequenos podem ser ruído; repetir com
   mais amostras e cenas. Nenhum limiar universal de aprovação foi definido ainda.
 - Manter opção de rollback e registrar commit, hardware, ROM, perfil e logs.
+
+## Hotfix 0.3.0 — encerramento automático
+
+O proxy agora descarrega o trace e grava `profile-complete.txt` após a
+última chamada solicitada, antes de pedir o shutdown Libretro. Caso o
+frontend ainda esteja aberto após 1 segundo da detecção do marcador,
+o runner envia SIGTERM apenas ao grupo de processos que criou; SIGKILL
+após 5 segundos é reservado para casos de travamento e considerado falha.
+Não é necessário fechar o menu manualmente. O fallback não altera o
+número alvo de chamadas nem corta o CSV. Chamadas extras invalidam a
+rodada. A falta de marcador também invalida a rodada.
+
+Recompile somente o proxy: `bash build.sh --native --target profiler --offline`.
+Os núcleos Next e Retro64 existentes permanecem intactos.
+
+Campos: `completion_confirmed`, `shutdown` (frontend_exit, runner_stop,
+runner_sigkill) e `shutdown_tail_seconds_sampled` (aproximado, quando
+observado). O código de saída original permanece no JSON. O SIGTERM
+solicitado pelo runner só pode ser aceito quando o marcador e todo o
+trace forem válidos, incluindo métricas internas quando exigidas.
+Métricas do processo inteiro incluem inicialização e encerramento;
+a velocidade e os percentis usam apenas o trace pós-aquecimento.
+
+### Resultado recebido em 20261231-154450-908281.zip
+10/10 traces completos, 18.000 chamadas cada, 1.800 de aquecimento.
+A saída do processo ocorreu após fechamento manual relatado pelo usuário.
+Por isso o histórico armazena as métricas de latência/velocidade do trace
+e omite a porcentagem de CPU do processo inteiro nessas novas entradas.
+Medianas Next / Retro64: 981,38 / 962,05 chamadas/s; p95 1,256 / 1,242 ms;
+p99 2,069 / 1,981 ms. Diferença mediana pareada de velocidade: -1,97%.
+Alta dispersão entre repetições, sem evidência de ganho geral.
+Ainda não há validação visual nem perfil interno neste lote.

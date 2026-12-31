@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 from pathlib import Path
 import shutil
@@ -61,14 +62,28 @@ class FoundationTests(unittest.TestCase):
             rom.write_bytes(b"NOT AN N64 ROM - SYNTHETIC FIXTURE")
             rom_before = rom.read_bytes()
             output = d/"out"
-            subprocess.run([sys.executable,str(ROOT/"scripts/benchmark.py"),str(rom),
-                            "--cases","next","--frames","8","--warmup","2","--repeat","1",
-                            "--retroarch",str(ROOT/"tests/fake_frontend.py"),"--dist",str(dist),
-                            "--out",str(output)],check=True)
-            with (output/"summary.csv").open() as f:
-                rows=list(csv.DictReader(f))
-            self.assertEqual(rows[0]["status"],"measured_pending_visual_validation")
-            self.assertEqual(int(rows[0]["measured_runs"]),6)
+            command = [sys.executable,str(ROOT/"scripts/benchmark.py"),str(rom),
+                       "--cases","next","--frames","8","--warmup","2",
+                       "--retroarch",str(ROOT/"tests/fake_frontend.py"),"--dist",str(dist),
+                       "--timeout","10"]
+            for mode, repeat, expected_exit in [("normal",1,0),("menu",2,0),("overrun",1,1)]:
+                target = output / mode
+                target.parent.mkdir(exist_ok=True)
+                proc = subprocess.run(command + ["--repeat",str(repeat),"--out",str(target)],
+                                      env=dict(os.environ,RETRO64_TEST_FRONTEND_MODE=mode),timeout=20)
+                self.assertEqual(proc.returncode,expected_exit)
+                rows=json.loads((target/"results.json").read_text())
+                self.assertEqual(len(rows),repeat)
+                for row in rows:
+                    self.assertTrue(row["completion_confirmed"])
+                    if mode == "overrun":
+                        self.assertEqual(row["status"],"failed")
+                        self.assertIn("Expected 8 retro_run calls",row["error"])
+                    else:
+                        self.assertEqual(row["status"],"measured_pending_visual_validation")
+                        self.assertEqual(row["measured_runs"],6)
+                        self.assertEqual(row["shutdown"],"runner_stop" if mode == "menu" else "frontend_exit")
+                        self.assertEqual(row["exit_code"],-15 if mode == "menu" else 0)
             self.assertEqual(rom.read_bytes(),rom_before)
             self.assertFalse(any(output.rglob("*.z64")))
 
