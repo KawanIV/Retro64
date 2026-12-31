@@ -1,0 +1,14 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-rsp-cxd4/vu/select.c": {
+      "sha256": "4d1968ac89bc30db29d3a90c10e2607a72dfe35e72bc166e82c9fc1c167cc798",
+      "changes": [
+        {
+          "old": "static void merge(pi16 VD, pi16 cmp, pi16 pass, pi16 fail)\n{\n    register int i;\n#if (0 != 0)\n/* Do not use this version yet, as it still does not vectorize to SSE2. */\n    for (i = 0; i < N; i++)\n        VD[i] = (cmp[i] != 0) ? pass[i] : fail[i];\n#else\n    i16 diff[N];\n\n    for (i = 0; i < N; i++)\n        diff[i] = pass[i] - fail[i];\n    for (i = 0; i < N; i++)\n        VD[i] = fail[i] + cmp[i]*diff[i]; /* actually `(cmp[i] != 0)*diff[i]` */\n#endif\n    return;\n}",
+          "new": "static void merge(pi16 VD, pi16 cmp, pi16 pass, pi16 fail)\n{\n#ifdef ARCH_MIN_SSE2\n    const __m128i c = _mm_loadu_si128((const __m128i *)cmp);\n    const __m128i p = _mm_loadu_si128((const __m128i *)pass);\n    const __m128i f = _mm_loadu_si128((const __m128i *)fail);\n    _mm_storeu_si128((__m128i *)VD,\n        _mm_add_epi16(f,_mm_mullo_epi16(c,_mm_sub_epi16(p,f))));\n#else\n    register int i;\n#if (0 != 0)\n/* Do not use this version yet, as it still does not vectorize to SSE2. */\n    for (i = 0; i < N; i++)\n        VD[i] = (cmp[i] != 0) ? pass[i] : fail[i];\n#else\n    i16 diff[N];\n\n    for (i = 0; i < N; i++)\n        diff[i] = pass[i] - fail[i];\n    for (i = 0; i < N; i++)\n        VD[i] = fail[i] + cmp[i]*diff[i]; /* actually `(cmp[i] != 0)*diff[i]` */\n#endif\n#endif\n    return;\n}"
+        }
+      ]
+    }
+  }
+}

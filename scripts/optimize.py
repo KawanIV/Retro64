@@ -15,9 +15,10 @@ SHADER_MANIFEST = MANIFEST.with_name("shader.json")
 BASE_GROUPS = ("audio", "jit", "graphics")
 ADVANCED_GROUPS = ("dynarec", "microcode", "rspvec", "display")
 DEEP_GROUPS = ("alloc040", "fastmem040", "rspaudio040", "tmem040", "ucode040")
+NEXT_GROUPS = ("native050", "dynmem050", "const050", "cache050", "rsp050", "readback050")
 NEW_MANIFESTS = {k: MANIFEST.with_name(k + ("020.json" if k in BASE_GROUPS else "030.json"))
                  for k in BASE_GROUPS + ADVANCED_GROUPS}
-NEW_MANIFESTS.update({k: MANIFEST.with_name(k + ".json") for k in DEEP_GROUPS})
+NEW_MANIFESTS.update({k: MANIFEST.with_name(k + ".json") for k in DEEP_GROUPS + NEXT_GROUPS})
 
 
 def apply_many(tree, commit, manifest_paths):

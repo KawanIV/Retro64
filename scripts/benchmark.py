@@ -18,7 +18,7 @@ import tempfile
 import time
 from hardware import collect
 from build import VARIANTS, NEW_GROUPS
-from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS
+from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -38,8 +38,9 @@ CASES = {
     "retro64-015": ("retro64_015_libretro.so", "next-internal.opt"),
     "retro64-lto": ("retro64_lto_libretro.so", "next-internal.opt"),
     "retro64-pgo": ("retro64_pgo_libretro.so", "next-internal.opt"),
+    "retro64-040": ("retro64_040_libretro.so", "next-internal.opt"),
     "retro64-030": ("retro64_030_libretro.so", "next-internal.opt"),
-    **{"retro64-" + k: ("retro64_" + k + "_libretro.so", "next-internal.opt") for k in DEEP_GROUPS},
+    **{"retro64-" + k: ("retro64_" + k + "_libretro.so", "next-internal.opt") for k in DEEP_GROUPS + NEXT_GROUPS},
     "retro64-020": ("retro64_020_libretro.so", "next-internal.opt"),
     **{"retro64-" + k + "020": ("retro64_" + k + "020_libretro.so", "next-internal.opt") for k in BASE_GROUPS},
     **{"retro64-" + k + "030": ("retro64_" + k + "030_libretro.so", "next-internal.opt") for k in ADVANCED_GROUPS},
@@ -59,8 +60,9 @@ def verify_optimized_build(dist, labels):
              "retro64-014-instrumented": "reference-014-instrumented",
              "retro64-optimized-instrumented": "optimized-instrumented",
              "retro64-lto": "optimized-lto"}
+    names["retro64-040"]="reference-040"
     names["retro64-030"]="reference-030"
-    names.update({"retro64-" + k: k for k in DEEP_GROUPS})
+    names.update({"retro64-" + k: k for k in DEEP_GROUPS + NEXT_GROUPS})
     names["retro64-020"]="reference-020"
     names.update({"retro64-" + k + "020": k + "020" for k in BASE_GROUPS})
     names.update({"retro64-" + k + "030": k + "030" for k in ADVANCED_GROUPS})
@@ -96,7 +98,7 @@ def verify_optimized_build(dist, labels):
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
                 item.get("sha256") != digest(dist / CASES[label][0])):
-            raise ValueError(f"{label}: stale or unverified 0.4.0 build; rebuild the variant.")
+            raise ValueError(f"{label}: stale or unverified 0.5.0 build; rebuild the variant.")
         if item.get("compiler"):
             compilers.add(item["compiler"])
         binaries[label] = item.get("sha256")

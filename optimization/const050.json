@@ -1,0 +1,18 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "static int get_final_value(int hr, int i, int *value)\n{\n  int reg=regs[i].regmap[hr];\n  while(i<slen-1) {\n    if(regs[i+1].regmap[hr]!=reg) break;\n    if(!((regs[i+1].isconst>>hr)&1)) break;\n    if(bt[i+1]) break;\n    i++;\n  }\n  if(i<slen-1) {\n    if(itype[i]==UJUMP||itype[i]==RJUMP||itype[i]==CJUMP||itype[i]==SJUMP) {\n      *value=constmap[i][hr];\n      return 1;\n    }\n  }\n  *value=constmap[i][hr];\n  //DebugMessage(M64MSG_VERBOSE, \"c=%x\",(int)constmap[i][hr]);\n  if(i==slen-1) return 1;\n  if(reg<64) {\n    return !((unneeded_reg[i+1]>>reg)&1);\n  }else{\n    return !((unneeded_reg_upper[i+1]>>reg)&1);\n  }\n}",
+          "new": "static int r64_const_first[HOST_REGS], r64_const_last[HOST_REGS];\nstatic int get_final_value(int hr, int i, int *value)\n{\n  int reg=regs[i].regmap[hr];\n  int first=i;\n  if(i>=r64_const_first[hr] && i<=r64_const_last[hr]) {\n    i=r64_const_last[hr];\n  } else {\n  while(i<slen-1) {\n    if(regs[i+1].regmap[hr]!=reg) break;\n    if(!((regs[i+1].isconst>>hr)&1)) break;\n    if(bt[i+1]) break;\n    i++;\n  }\n  r64_const_first[hr]=first;\n  r64_const_last[hr]=i;\n  }\n  if(i<slen-1) {\n    if(itype[i]==UJUMP||itype[i]==RJUMP||itype[i]==CJUMP||itype[i]==SJUMP) {\n      *value=constmap[i][hr];\n      return 1;\n    }\n  }\n  *value=constmap[i][hr];\n  //DebugMessage(M64MSG_VERBOSE, \"c=%x\",(int)constmap[i][hr]);\n  if(i==slen-1) return 1;\n  if(reg<64) {\n    return !((unneeded_reg[i+1]>>reg)&1);\n  }else{\n    return !((unneeded_reg_upper[i+1]>>(reg&63))&1);\n  }\n}"
+        },
+        {
+          "old": "  /* Pass 8 - Assembly */\n  linkcount=0;stubcount=0;",
+          "new": "  /* Pass 8 - Assembly */\n  for(int hr=0;hr<HOST_REGS;hr++) r64_const_last[hr]=-1;\n  linkcount=0;stubcount=0;"
+        }
+      ]
+    }
+  }
+}

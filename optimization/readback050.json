@@ -1,0 +1,32 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithBufferStorage.cpp": {
+      "sha256": "1eaf07b8c8aabfe6c6f077b9431a1c973f6f46084f0a069277386e0e46007cfe",
+      "changes": [
+        {
+          "old": "\t\tglFinish();",
+          "new": "        GLsync fence = nullptr;\n        if (!FunctionWrapper::r64IsThreaded() && ptrFenceSync && ptrClientWaitSync && ptrDeleteSync)\n            fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);\n        if (fence != nullptr) {\n            const GLenum status = ptrClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL);\n            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)\n                glFinish();\n            glDeleteSync(fence);\n        } else {\n            glFinish();\n        }"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.h": {
+      "sha256": "9e343adb62e12ccc86ee4ea7e7e85ae2962c565414cc60c20d1a53ccb39c5ac4",
+      "changes": [
+        {
+          "old": "\t\tstatic void commandLoop();",
+          "new": "\t\tstatic void commandLoop();\n\t\tstatic bool r64IsThreaded() { return m_threaded_wrapper; }"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/ColorBufferReader.cpp": {
+      "sha256": "903019999a2f673fd09fd0319d4465975851ecad4ddec9b1759c245b54e13d4b",
+      "changes": [
+        {
+          "old": "\t\tif (_height * widthBytes  > m_pixelData.size())\n\t\t\t_height = static_cast<u32>(m_pixelData.size()) / widthBytes;\n\n\t\tfor (u32 index = 0; index < _height; ++index) {\n\t\t\tmemcpy(pixelDataAlloc + index * widthBytes, _gpuData + ((index + _heightOffset) * strideBytes), widthBytes);\n\t\t}",
+          "new": "        if (widthBytes == 0 || _height == 0)\n            return pixelDataAlloc;\n        if (_height > m_pixelData.size() / widthBytes)\n            _height = static_cast<u32>(m_pixelData.size() / widthBytes);\n        if (_height == 0)\n            return pixelDataAlloc;\n\n        if (widthBytes == strideBytes) {\n            memcpy(pixelDataAlloc, _gpuData + size_t(_heightOffset) * strideBytes,\n                   size_t(_height) * widthBytes);\n        } else {\n            for (u32 index = 0; index < _height; ++index) {\n                memcpy(pixelDataAlloc + size_t(index) * widthBytes,\n                       _gpuData + (size_t(index) + _heightOffset) * strideBytes, widthBytes);\n            }\n        }"
+        }
+      ]
+    }
+  }
+}

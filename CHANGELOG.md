@@ -1,4 +1,14 @@
 # Changelog
+## 0.5.0 — JIT nativo, memória e RSP — 2026-12-31
+- JIT: emissão x86-64 de DMULT/DMULTU/DDIV/DDIVU, incluindo casos extremos e preservação dos registradores legados.
+- TLB: combina escala de offset e leitura de LW/LWU dinâmicos, mantendo testes e stubs.
+- Compilador: memoização de runs de constantes e correção do deslocamento de máscara superior.
+- Cache JIT: atualização de entradas dirty existentes em ambos os slots.
+- RSP CXD4: merge vetorial SSE2 modular; fallback escalar.
+- GLideN64: cópia contígua de framebuffer e fence no readback síncrono não-threaded com fallback.
+- 43 testes aprovados, seis grupos novos isoláveis; 125 execuções históricas (124 válidas).
+- Benchmark real e build integral pendentes; não há reescrita global do alocador ou novo JIT do RSP.
+
 ## 0.4.0 — VR4300, RSP e TMEM — 2026-12-31
 - JIT: máscara de vítimas mapeadas no alocador; imediatos compactos de acumulador.
 - Fastmem x86-64: LB/LBU/LH/LHU/LW/LWU/LD constantes com guardas e fallback.

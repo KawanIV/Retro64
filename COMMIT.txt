@@ -1,9 +1,10 @@
-feat(retro64): otimiza recompilador VR4300, RSP e TMEM na versão 0.4.0
+feat(retro64): implementa JIT MIPS64 nativo e otimizações de memória e RSP na versão 0.5.0
 
-- Reduz busca de vítimas no alocador de registradores x86-64
-- Compacta instruções ALU imediatas e amplia fastmem para loads inteiros
-- Vetoriza reamostragem de áudio HLE e expansão de flags CXD4
-- Reutiliza prefixos na identificação de microcódigos e acelera DMA SP
-- Vetoriza conversões e interleave de TMEM com fallback preservado
-- Integra hotfix de encerramento automático e testes diferenciais
-- Mantém benchmark Next versus candidato e histórico de resultados
+- Emite DMULT, DMULTU, DDIV e DDIVU diretamente em x86-64
+- Usa registradores voláteis adicionais localmente e trata divisões extremas
+- Combina escala de TLB e leitura dinâmica de LW/LWU
+- Memoiza sequências constantes e corrige deslocamento de máscaras superiores
+- Evita duplicação de entradas dirty no cache de blocos
+- Vetoriza merge CXD4 com SSE2 e fallback escalar
+- Reduz cópias de framebuffer e usa fence com fallback no readback
+- Adiciona testes diferenciais, isolamento por grupo e histórico de 125 execuções
