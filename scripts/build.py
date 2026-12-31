@@ -56,6 +56,51 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def sync_submodules(path, name, offline):
+    """Initialize only gitlinks required by the selected build.
+
+    Mupen64Plus-Next's disabled ParaLLEl-RSP subtree contains a gitlink
+    (lightning/gnulib) without a .gitmodules URL in some upstream revisions.
+    Never blanket-ignore Git failures; allow only this disabled subtree.
+    """
+    entries = git(path, "ls-files", "--stage", "-z")
+    selected, excluded = [], []
+    skip_rsp = name == "next" and "HAVE_PARALLEL_RSP=0" in SOURCES[name]["flags"]
+    for item in entries.split("\0"):
+        if not item:
+            continue
+        fields, rel = item.split("\t", 1)
+        mode, oid, stage = fields.split()
+        if mode != "160000":
+            continue
+        if stage != "0":
+            raise RuntimeError(f"Unmerged submodule entry: {rel}")
+        if skip_rsp and (rel == "mupen64plus-rsp-paraLLEl" or
+                         rel.startswith("mupen64plus-rsp-paraLLEl/")):
+            excluded.append({"path": rel, "commit": oid,
+                             "reason": "HAVE_PARALLEL_RSP=0"})
+        else:
+            selected.append(rel)
+    for item in excluded:
+        print(f"Skipping disabled ParaLLEl-RSP gitlink: {item['path']}", flush=True)
+    # With no required gitlinks, an unqualified git submodule command would
+    # accidentally process the skipped orphan again.
+    if not selected:
+        return [], excluded
+
+    args = ["git", "submodule", "update", "--init", "--recursive"]
+    if offline:
+        args.append("--no-fetch")
+        status = git(path, "submodule", "status", "--recursive", "--", *selected)
+        if any(line.startswith("-") for line in status.splitlines()):
+            raise RuntimeError("Offline mode requires initialized required submodules.")
+    run([*args, "--", *selected], cwd=path)
+    status = git(path, "submodule", "status", "--recursive", "--", *selected)
+    if any(line.startswith(("-", "+", "U")) for line in status.splitlines()):
+        raise RuntimeError("Required submodules are missing or not at recorded gitlinks.")
+    return status.splitlines(), excluded
+
+
 def source_for(name, lock, offline):
     spec = SOURCES[name]
     path = UPSTREAM / name
@@ -82,19 +127,9 @@ def source_for(name, lock, offline):
     current = git(path, "rev-parse", "HEAD")
     if saved and current != saved["commit"]:
         raise RuntimeError(f"{name} differs from lock; expected {saved['commit']}, got {current}.")
-    args = ["git", "submodule", "update", "--init", "--recursive"]
-    if offline:
-        args.append("--no-fetch")
-        # A previous complete submodule checkout is required. No network clone.
-        status = git(path, "submodule", "status", "--recursive")
-        if any(line.startswith("-") for line in status.splitlines()):
-            raise RuntimeError("Offline mode requires initialized submodules.")
-    run(args, cwd=path)
-    status = git(path, "submodule", "status", "--recursive")
-    if any(line.startswith(("-", "+", "U")) for line in status.splitlines()):
-        raise RuntimeError("Submodules are missing or not at recorded gitlinks.")
+    status, excluded = sync_submodules(path, name, offline)
     lock[name] = {"url": spec["url"], "branch": spec["branch"], "commit": current,
-                  "submodules": status.splitlines()}
+                  "submodules": status, "excluded_submodules": excluded}
     write_json(LOCK, lock)
     return path
 

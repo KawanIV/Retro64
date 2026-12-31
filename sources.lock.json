@@ -1,0 +1,22 @@
+{
+  "next": {
+    "branch": "develop",
+    "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+    "excluded_submodules": [
+      {
+        "commit": "e54b645fc6b8422562327443bda575c65d931fbd",
+        "path": "mupen64plus-rsp-paraLLEl/lightning/gnulib",
+        "reason": "HAVE_PARALLEL_RSP=0"
+      }
+    ],
+    "submodules": [],
+    "url": "https://github.com/libretro/mupen64plus-libretro-nx.git"
+  },
+  "parallel": {
+    "branch": "master",
+    "commit": "688e833d1b5c365cb88384363ed7d65c322f2307",
+    "excluded_submodules": [],
+    "submodules": [],
+    "url": "https://github.com/libretro/parallel-n64.git"
+  }
+}
