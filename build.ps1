@@ -2,7 +2,7 @@
 param(
     [ValidateRange(1,128)][int]$Jobs = 2,
     [switch]$Offline,
-    [ValidateSet("all","next","parallel","profiler","instrumented","optimized","optimized-instrumented","comparison","reference-014","geometry","shader","isolation","diagnostics","reference-014-instrumented","reference-015","audio020","jit020","graphics020","optimized-lto","legacy-isolation","reference-020","dynarec030","microcode030","rspvec030","display030","reference-030","alloc040","fastmem040","rspaudio040","tmem040","ucode040","reference-040","native050","dynmem050","const050","cache050","rsp050","readback050")][string]$Target = "comparison"
+    [ValidateSet("all","next","parallel","profiler","instrumented","optimized","optimized-instrumented","comparison","reference-014","geometry","shader","isolation","diagnostics","reference-014-instrumented","reference-015","audio020","jit020","graphics020","optimized-lto","legacy-isolation","reference-020","dynarec030","microcode030","rspvec030","display030","reference-030","alloc040","fastmem040","rspaudio040","tmem040","ucode040","reference-040","native050","dynmem050","const050","cache050","rsp050","readback050","reference-050","spill060","fusion060","dispatch060","tier060","pipeline060","reference-rsp","optimized-rsp","rsp-comparison","adaptive-cpu","hot060","region060","ssa060","safe-cpu","ssa-eager")][string]$Target = "comparison"
 )
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot

@@ -13,7 +13,7 @@ import sys
 import tempfile
 from instrument import apply_to, MANIFEST as INSTRUMENTATION_MANIFEST
 from optimize import (apply_to as apply_optimization, MANIFEST as OPTIMIZATION_MANIFEST,
-                      GEOMETRY_MANIFEST, SHADER_MANIFEST, NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS, apply_many)
+                      GEOMETRY_MANIFEST, SHADER_MANIFEST, NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS, FINAL_GROUPS, apply_many)
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -64,11 +64,12 @@ def sync_submodules(path, name, offline):
 
     Mupen64Plus-Next's disabled ParaLLEl-RSP subtree contains a gitlink
     (lightning/gnulib) without a .gitmodules URL in some upstream revisions.
-    Never blanket-ignore Git failures; allow only this disabled subtree.
+    The libretro Makefile compiles checked-in generated Lightning sources;
+    it does not run the autotools bootstrap that requires gnulib.
+    Ignore only this exact gitlink; do not skip other RSP dependencies.
     """
     entries = git(path, "ls-files", "--stage", "-z")
     selected, excluded = [], []
-    skip_rsp = name == "next" and "HAVE_PARALLEL_RSP=0" in SOURCES[name]["flags"]
     for item in entries.split("\0"):
         if not item:
             continue
@@ -78,14 +79,13 @@ def sync_submodules(path, name, offline):
             continue
         if stage != "0":
             raise RuntimeError(f"Unmerged submodule entry: {rel}")
-        if skip_rsp and (rel == "mupen64plus-rsp-paraLLEl" or
-                         rel.startswith("mupen64plus-rsp-paraLLEl/")):
+        if name == "next" and rel == "mupen64plus-rsp-paraLLEl/lightning/gnulib":
             excluded.append({"path": rel, "commit": oid,
-                             "reason": "HAVE_PARALLEL_RSP=0"})
+                             "reason": "Not used by checked-in Lightning libretro build"})
         else:
             selected.append(rel)
     for item in excluded:
-        print(f"Skipping disabled ParaLLEl-RSP gitlink: {item['path']}", flush=True)
+        print(f"Skipping unused Lightning bootstrap gitlink: {item['path']}", flush=True)
     # With no required gitlinks, an unqualified git submodule command would
     # accidentally process the skipped orphan again.
     if not selected:
@@ -203,7 +203,13 @@ VARIANTS = {
     "graphics020": ("graphics020", "retro64_graphics020_libretro.so", True, False, False, False),
     **{k + "030": (k + "030", "retro64_" + k + "030_libretro.so", True, False, False, False) for k in ADVANCED_GROUPS},
     "reference-030": ("reference-030", "retro64_030_libretro.so", True, False, False, False),
-    **{k: (k, "retro64_" + k + "_libretro.so", True, False, False, False) for k in DEEP_GROUPS + NEXT_GROUPS},
+    **{k: (k, "retro64_" + k + "_libretro.so", True, False, False, False) for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS},
+    "reference-050": ("reference-050", "retro64_050_libretro.so", True, False, False, False),
+    "reference-rsp": ("reference-rsp", "retro64_rsp_reference_libretro.so", False, False, False, False),
+    "safe-cpu": ("safe-cpu", "retro64_safe_libretro.so", True, False, False, False),
+    "ssa-eager": ("ssa-eager", "retro64_ssa_eager_libretro.so", True, False, False, False),
+    "adaptive-cpu": ("adaptive-cpu", "retro64_adaptive_libretro.so", True, False, False, False),
+    "optimized-rsp": ("optimized-rsp", "retro64_rsp_libretro.so", True, False, False, False),
     "reference-040": ("reference-040", "retro64_040_libretro.so", True, False, False, False),
     "optimized-lto": ("optimized-lto", "retro64_lto_libretro.so", True, False, False, False),
     "instrumented": ("instrumented", "retro64_instrumented_libretro.so", False, False, False, True),
@@ -212,13 +218,17 @@ VARIANTS = {
 }
 
 
-NEW_GROUPS = {v: tuple(NEW_MANIFESTS) for v in ("optimized", "optimized-instrumented", "optimized-lto")}
+NEW_GROUPS = {v: tuple(NEW_MANIFESTS) for v in ("optimized", "optimized-instrumented", "optimized-lto", "optimized-rsp", "adaptive-cpu", "safe-cpu", "ssa-eager")}
 NEW_GROUPS.update({k + "020": (k,) for k in BASE_GROUPS})
 NEW_GROUPS["reference-020"] = BASE_GROUPS
 NEW_GROUPS["reference-030"] = BASE_GROUPS + ADVANCED_GROUPS
 NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + (k,) for k in DEEP_GROUPS})
 NEW_GROUPS["reference-040"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS
 NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + (k,) for k in NEXT_GROUPS})
+NEW_GROUPS["reference-050"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS
+NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + (k,) for k in FINAL_GROUPS})
+NEW_GROUPS["ssa060"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060")
+NEW_GROUPS["region060"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060")
 NEW_GROUPS.update({k + "030": BASE_GROUPS + (k,) for k in ADVANCED_GROUPS})
 
 
@@ -249,6 +259,12 @@ def build_variant(jobs, lock, offline, variant):
             for name in ("retro64_metrics.c", "retro64_metrics.h"):
                 shutil.copy2(ROOT / "instrumentation" / name, dest / name)
         opts = ["platform=unix", *spec["flags"], "GIT_VERSION=" + commit[:7]]
+        if variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "optimized-lto", "optimized-instrumented"):
+            opts[opts.index("HAVE_PARALLEL_RSP=0")] = "HAVE_PARALLEL_RSP=1"
+        if variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","optimized-lto","optimized-instrumented"):
+            opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU")
+        elif variant=="ssa-eager":
+            opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER")
         if variant == "optimized-lto":
             opts.append("HAVE_LTCG=1")
         binary = compile_core(tree, spec, opts, jobs, variant)
@@ -256,7 +272,7 @@ def build_variant(jobs, lock, offline, variant):
         shutil.copy2(binary, dest)
         return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
                 "binary": dest.name, "variant": variant,
-                "retro64_version": ("0.5.0" if any(k in NEXT_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.4.0" if any(k in DEEP_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
+                "retro64_version": ("0.6.0" if any(k in FINAL_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.5.0" if any(k in NEXT_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.4.0" if any(k in DEEP_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
                 **{k + "_patch_sha256": sha256(v) if k in NEW_GROUPS.get(variant, ()) else None for k,v in NEW_MANIFESTS.items()},
                 "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if opt else None,
                 "geometry_patch_sha256": sha256(GEOMETRY_MANIFEST) if geo else None,
@@ -268,7 +284,7 @@ def build_variant(jobs, lock, offline, variant):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--jobs", type=int, default=2)
-    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "comparison", "isolation", "legacy-isolation", "diagnostics", *VARIANTS], default="comparison")
+    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "comparison", "isolation", "legacy-isolation", "diagnostics", "rsp-comparison", *VARIANTS], default="comparison")
     p.add_argument("--offline", action="store_true")
     a = p.parse_args()
     if not 1 <= a.jobs <= 128:
@@ -292,9 +308,10 @@ def main():
     targets = {
         "all": ["optimized"],
         "comparison": ["optimized"],
-        "isolation": ["reference-040", *NEXT_GROUPS, "optimized"],
+        "isolation": ["reference-050", *FINAL_GROUPS, "optimized"],
         "legacy-isolation": ["reference-014", "geometry", "shader", "reference-015"],
         "diagnostics": ["instrumented", "optimized-instrumented"],
+        "rsp-comparison": ["reference-rsp", "optimized-rsp"],
     }.get(a.target, [a.target] if a.target in VARIANTS else [])
     for target in targets:
         key = VARIANTS[target][0]

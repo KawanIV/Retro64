@@ -1,10 +1,8 @@
-feat(retro64): implementa JIT MIPS64 nativo e otimizações de memória e RSP na versão 0.5.0
+feat(retro64): adiciona backend SSA VR4300 com alocação de 14 GPRs e recompilação adaptativa 0.6.0
 
-- Emite DMULT, DMULTU, DDIV e DDIVU diretamente em x86-64
-- Usa registradores voláteis adicionais localmente e trata divisões extremas
-- Combina escala de TLB e leitura dinâmica de LW/LWU
-- Memoiza sequências constantes e corrige deslocamento de máscaras superiores
-- Evita duplicação de entradas dirty no cache de blocos
-- Vetoriza merge CXD4 com SSE2 e fallback escalar
-- Reduz cópias de framebuffer e usa fence com fallback no readback
-- Adiciona testes diferenciais, isolamento por grupo e histórico de 125 execuções
+- Implementa SSA linear scan, CSE, DCE, folding e spills em pilha
+- Emite aritmética, lógica, shifts imediatos e comparações MIPS32/MIPS64
+- Adiciona hot-tier CPU e ParaLLEl-RSP com cache por conteúdo exato
+- Pipeline GPU com fences e compatibilidade de assinatura GL
+- PGO automatizado e testes diferenciais de código nativo
+- Preserva fallback legacy; cobertura SSA linear, não IR CFG integral

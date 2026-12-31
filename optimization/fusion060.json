@@ -1,0 +1,23 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/x64/assem_x64.c": {
+      "sha256": "e737af639b3d5694a3dd0b247f320b24763609178ea7bf9421adce646f080271",
+      "changes": [
+        {
+          "old": "static void emit_adc(int rs1,int rs2,int rt)",
+          "new": "static void r64_addu(int a,int b,int dst)\n{\n  if(dst==a || dst==b || a==ESP || b==ESP) {\n    emit_add(a,b,dst);\n    return;\n  }\n  // LEA with SIB base+index gives modulo-32-bit ADDU in one instruction.\n  if(a==EBP) {int tmp=a;a=b;b=tmp;}\n  output_byte(0x8d);\n  output_modrm(a==EBP?1:0,4,dst);\n  output_sib(0,b,a);\n  if(a==EBP) output_byte(0);\n}\n\nstatic void emit_adc(int rs1,int rs2,int rt)"
+        }
+      ]
+    },
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "          if(opcode2[i]&2) emit_sub(s1,s2,t);\n          else emit_add(s1,s2,t);",
+          "new": "          if(opcode2[i]&2) emit_sub(s1,s2,t);\n#if NEW_DYNAREC == NEW_DYNAREC_X64\n          else if(opcode2[i]==0x21) r64_addu(s1,s2,t);\n#endif\n          else emit_add(s1,s2,t);"
+        }
+      ]
+    }
+  }
+}

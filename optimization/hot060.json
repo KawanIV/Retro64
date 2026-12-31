@@ -1,0 +1,47 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "// Look up address in hash table first\nvoid *get_addr_ht(u_int vaddr)",
+          "new": "// Experimental on-stack-safe dispatch tier: only generic clean KSEG0 entries\n// reached via the C dispatcher, never arbitrary executing code or TLB mappings.\n// Old linked native entries remain alive under the original invalidation rules.\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\n#define R64_HOT_SLOTS 4096\nstatic struct {u_int pc; unsigned hits;} r64_hot_pc[R64_HOT_SLOTS];\nstatic unsigned r64_hot_budget;\nstatic int r64_hot_compile;\nstatic int r64_hot_observe(u_int pc)\n{\n  unsigned slot=((pc>>2)^(pc>>14))&(R64_HOT_SLOTS-1);\n  if(r64_hot_pc[slot].pc!=pc) {\n    r64_hot_pc[slot].pc=pc;\n    r64_hot_pc[slot].hits=0;\n  }\n  if(r64_hot_pc[slot].hits>=64 || r64_hot_budget>=64) return 0;\n  if(++r64_hot_pc[slot].hits!=64) return 0;\n  ++r64_hot_budget;\n  return 1;\n}\nstatic void r64_maybe_recompile(u_int vaddr,struct ll_entry *entry)\n{\n  if((vaddr&3) || vaddr<0x80000000u || vaddr>=0x80800000u ||\n     entry->start!=vaddr || entry->reg32!=0 || entry->addr!=entry->clean_addr ||\n     g_dev.r4300.cached_interp.invalid_code[vaddr>>12] || !r64_hot_observe(vaddr))\n    return;\n  r64_hot_compile=1;\n  (void)new_recompile_block(vaddr);\n  r64_hot_compile=0;\n}\n#endif\n\n// Look up address in hash table first\nvoid *get_addr_ht(u_int vaddr)"
+        },
+        {
+          "old": "void *get_addr_ht(u_int vaddr)\n{\n  struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];\n  if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[0]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);\n  if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[1]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);\n  return get_addr(vaddr);\n}\n\n",
+          "new": "void *get_addr_ht(u_int vaddr)\n{\n  struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\n  struct ll_entry *entry=NULL;\n  if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) entry=ht_bin[0];\n  else if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) entry=ht_bin[1];\n  if(entry) r64_maybe_recompile(vaddr,entry);\n  // Re-read both slots after code generation: expiry can retire old entries.\n#endif\n  if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[0]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);\n  if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[1]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);\n  return get_addr(vaddr);\n}\n\n"
+        },
+        {
+          "old": "static void invalidate_all_pages(void)\n{",
+          "new": "static void invalidate_all_pages(void)\n{\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\n  memset(r64_hot_pc,0,sizeof(r64_hot_pc));\n#endif"
+        },
+        {
+          "old": "void new_dynarec_init(void)\n{",
+          "new": "void new_dynarec_init(void)\n{\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\n  memset(r64_hot_pc,0,sizeof(r64_hot_pc));\n  r64_hot_budget=0;\n  r64_hot_compile=0;\n#endif"
+        },
+        {
+          "old": "static void shiftimm_assemble(int i,struct regstat *i_regs)",
+          "new": "#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\nstatic int r64_try_fuse_logical(int i)\n{\n  if(!r64_hot_compile || i+1>=slen || bt[i+1] ||\n     itype[i]!=IMM16 || itype[i+1]!=IMM16 ||\n     (opcode[i]!=0x0d && opcode[i]!=0x0e) || opcode[i]!=opcode[i+1])\n    return 0;\n  const int guest=rt1[i];\n  if(!guest || rs1[i]!=guest || rs1[i+1]!=guest || rt1[i+1]!=guest) return 0;\n  const struct regstat *a=&regs[i],*b=&regs[i+1];\n  const int host=get_reg(regs[i].regmap,guest);\n  if(host<0 || get_reg(regs[i].regmap,guest|64)>=0 ||\n     !(a->is32 & (UINT64_C(1)<<guest)) ||\n     a->was32!=a->is32 || a->is32!=b->was32 || b->was32!=b->is32 ||\n     a->wasconst || a->isconst || b->wasconst || b->isconst ||\n     a->wasdirty!=a->dirty || a->dirty!=b->wasdirty || b->wasdirty!=b->dirty ||\n     !(a->dirty & (1u<<host))) return 0;\n  // Between the two operations all mappings, writeback and sign-extension\n  // state must coincide. Never cross an externally reachable second entry.\n  if(memcmp(a->regmap,a->regmap_entry,HOST_REGS) ||\n     memcmp(a->regmap,b->regmap,HOST_REGS) ||\n     memcmp(a->regmap,b->regmap_entry,HOST_REGS) ||\n     memcmp(a->regmap,regmap_pre[i+1],HOST_REGS)) return 0;\n  if(opcode[i]==0x0d) emit_orimm(host,imm[i]|imm[i+1],host);\n  else emit_xorimm(host,imm[i]^imm[i+1],host);\n  return 1;\n}\n#endif\n\nstatic void shiftimm_assemble(int i,struct regstat *i_regs)"
+        },
+        {
+          "old": "  /* Pass 8 - Assembly */\n  for(int hr=0;hr<HOST_REGS;hr++) r64_const_last[hr]=-1;",
+          "new": "  /* Pass 8 - Assembly */\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\n  int r64_fused_second=-1;\n#endif\n  for(int hr=0;hr<HOST_REGS;hr++) r64_const_last[hr]=-1;"
+        },
+        {
+          "old": "        case IMM16:\n          imm16_assemble(i,&regs[i]);break;",
+          "new": "        case IMM16:\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\n          if(i==r64_fused_second) break;\n          if(r64_try_fuse_logical(i)) {r64_fused_second=i+1;break;}\n#endif\n          imm16_assemble(i,&regs[i]);break;"
+        }
+      ]
+    },
+    "Makefile": {
+      "sha256": "75d14a988bffcb9c3923695d168fb5d9b1a8d18098b2376b290c63773b4e356f",
+      "changes": [
+        {
+          "old": "CPUOPTS += -fcommon",
+          "new": "CPUOPTS += -fcommon $(R64_EXTRA_FLAGS)"
+        }
+      ]
+    }
+  }
+}

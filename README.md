@@ -1,18 +1,20 @@
-# Retro64 0.5.0 — JIT nativo, memória e RSP
+# Retro64 0.6.0 — SSA VR4300, alocação x86-64 e RSP JIT adaptativo
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.5.0
+## Atualização 0.6.0
 
-Seis novos grupos de mudanças em cima da 0.4.0: DMULT/DMULTU/DDIV/DDIVU
-nativos no JIT x86-64, endereçamento dinâmico TLB com escala SIB, memoização
-de sequências constantes no compilador, atualização de entradas do cache
-de blocos sem duplicação, merge vetorial SSE2 no RSP CXD4 e leitura de
-framebuffer com fence e cópia contígua. A base permanece C/C++;
-Rust continua no calibrador independente. Não há mudança de resolução, VI,
-frameskip ou precisão por configuração. Candidato experimental.
+Versão cumulativa sobre 0.5.0: alocador linear scan global no novo backend SSA,
+com 14 GPRs x86-64 disponíveis, representações de 32 e 64 bits, propagação de
+constantes, CSE, DCE, fusão e spills em pilha. A emissão SSA é usada em regiões
+lineares certificadas do VR4300; demais instruções e fluxos usam o dynarec
+existente. O candidato pode promover blocos observados repetidamente pelo
+dispatcher; há também RSP ParaLLEl com recompilação em dois níveis e chave exata
+por IMEM, redução de spills no backend legado, cache de blocos adaptativo e
+pipeline de readback com fences por slot. HLE permanece o perfil padrão.
+As mudanças não reduzem resolução, precisão gráfica ou FPS lógico.
 
 Extraia o ZIP em ~/Projetos mesclando com a pasta Retro64 existente.
 Preserve upstream/, dist/, results/ e .git. Com a imagem Docker e fontes
@@ -35,7 +37,11 @@ Se a imagem ou fontes não existirem, retire --offline.
 Pasta de logs: results/<data-hora>/ (compacte somente a última).
 
 Alvos adicionais, nunca obrigatórios para atualização:
-- `isolation`: 0.4.0, seis grupos 0.5.0 isolados e candidato.
+- `isolation`: 0.5.0 (com correção de assinatura GL), oito grupos 0.6.0 e candidato.
+- `ssa-eager`: ativa as regiões SSA já na compilação inicial, para validar cobertura.
+- `safe-cpu`: mesmas otimizações restantes, sem promoção SSA/CPU.
+- `adaptive-cpu`: mesmo backend adaptativo do candidato principal, nome separado.
+- `rsp-comparison`: referência ParaLLEl-RSP e candidato com JIT RSP em dois níveis.
 - `legacy-isolation`: 0.1.4, geometria, shaders e 0.1.5 completo.
 - `diagnostics`: Next e Retro64 atual com instrumentação interna.
 - `optimized-lto`: candidato atual com LTO experimental.
@@ -44,10 +50,34 @@ Alvos adicionais, nunca obrigatórios para atualização:
 - Rust opcional: `bash scripts/build-rust.sh`, seguido de
   `dist/retro64-calibrate results/<data-hora>/calibration.tsv`.
 
-Veja [as alterações e validação](docs/OTIMIZACAO_0.5.0.md) e
+Veja [as alterações e validação](docs/OTIMIZACAO_0.6.0.md) e
 [o mapa da arquitetura N64](docs/ARQUITETURA_OTIMIZACOES_N64.md).
-O histórico agregado de 125 execuções (124 válidas) está em benchmarks/history.csv.
+O histórico agregado de 135 execuções (134 válidas) está em benchmarks/history.csv.
 Não há ROMs, binários ou árvores upstream completas no ZIP.
+
+
+### Validar o novo compilador explicitamente
+
+```bash
+bash build.sh --target ssa-eager --jobs 4 --offline
+python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases retro64-optimized retro64-ssa-eager
+```
+
+O log `Retro64 SSA:` informa hot_recompiles, regions, instructions, spills e
+hostmask. Máscara 0x7fef indica uso de todos os 14 registradores alocáveis.
+O modo adaptativo pode não selecionar regiões em todos os jogos. O modo eager
+aumenta as oportunidades, não garante ganho: há custo de sincronizar os GPRs com
+o backend legado.
+
+```bash
+bash build.sh --target rsp-comparison --jobs 4 --offline
+python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases next-rsp-reference retro64-rsp
+python3 scripts/test-rsp-jit.py --offline
+```
+
+O último comando testa código RSP realmente gerado a partir de IMEM sintética.
+Nenhuma ROM é necessária nesse teste. A comparação LLE usa o mesmo perfil
+ParaLLEl-RSP nos dois núcleos. Comparações HLE e LLE não são equivalentes.
 
 ## 1. Compilar no Windows com Docker Desktop
 
@@ -97,14 +127,14 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato completo 0.5.0 (sem instrumentação interna) |
+| retro64_libretro.so | candidato completo 0.6.0 (sem instrumentação interna) |
 | retro64_014_libretro.so | referência 0.1.4 recompilada |
 | retro64_geometry_libretro.so | 0.1.4 + somente geometria (legacy-isolation) |
 | retro64_shader_libretro.so | 0.1.4 + somente shaders (legacy-isolation) |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
 | retro64_instrumented_libretro.so | referência diagnóstica sem otimizações |
 | retro64_014_instrumented_libretro.so | referência 0.1.4 instrumentada |
-| retro64_optimized_instrumented_libretro.so | candidato 0.5.0 instrumentado |
+| retro64_optimized_instrumented_libretro.so | candidato 0.6.0 instrumentado |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 
@@ -129,7 +159,7 @@ python3 scripts/benchmark.py "/caminho/para/jogo.z64"
 
 O padrão executa cinco rodadas em ordem rotativa:
 1. Mupen64Plus-Next + GLideN64.
-2. Retro64 0.5.0 + GLideN64.
+2. Retro64 0.6.0 + GLideN64.
 
 ParaLLEl-N64 permanece disponível como referência opcional, com os alvos e casos explícitos.
 

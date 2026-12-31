@@ -1,0 +1,14 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "static struct ll_entry *get_clean(struct r4300_core* r4300,u_int vaddr,u_int flags)\n{\n  u_int page=(vaddr^0x80000000)>>12;\n  if(page>262143&&r4300->cp0.tlb.LUT_r[vaddr>>12]) page=(r4300->cp0.tlb.LUT_r[vaddr>>12]^0x80000000)>>12;\n  if(page>2048) page=2048+(page&2047);\n  struct ll_entry *head;\n  head=jump_in[page];\n  while(head!=NULL) {\n    if(head->vaddr==vaddr&&(head->reg32&flags)==0) {\n      return head;\n    }\n    head=head->next;\n  }\n  return NULL;\n}\n\n",
+          "new": "static struct ll_entry *get_clean(struct r4300_core* r4300,u_int vaddr,u_int flags)\n{\n  u_int page=(vaddr^0x80000000)>>12;\n  if(page>262143&&r4300->cp0.tlb.LUT_r[vaddr>>12]) page=(r4300->cp0.tlb.LUT_r[vaddr>>12]^0x80000000)>>12;\n  if(page>2048) page=2048+(page&2047);\n  struct ll_entry **link=&jump_in[page];\n  int same_address=0;\n  while(*link!=NULL) {\n    struct ll_entry *head=*link;\n    if(head->vaddr==vaddr) {\n      if((head->reg32&flags)==0) {\n        // Do not reorder variants of the same guest PC. Move other recurrent\n        // generic entries towards the head without touching code or hash pointers.\n        if(flags==~0u && !same_address && link!=&jump_in[page]) {\n          *link=head->next;\n          head->next=jump_in[page];\n          jump_in[page]=head;\n        }\n        return head;\n      }\n      same_address=1;\n    }\n    link=&head->next;\n  }\n  return NULL;\n}\n\n"
+        }
+      ]
+    }
+  }
+}

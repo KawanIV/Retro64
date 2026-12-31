@@ -1,4 +1,13 @@
 # Changelog
+## 0.6.0 — alocador SSA, hot tiers e pipeline GPU — 2026-12-31
+
+- Novo backend SSA de regiões VR4300 com 14 GPRs host, linear scan, spills em pilha, CSE, DCE, propagação/fusão de constantes e operações inteiras 32/64 bits.
+- Promoção CPU limitada a blocos KSEG0 genéricos observados pelo dispatcher; variante eager e fallback sem SSA.
+- JIT RSP ParaLLEl habilitado no candidato, recompilação quente e comparação de IMEM exata.
+- Seleção de vítimas limpas, fusão ADDU com LEA, cache clean MRU e pipeline persistente com proteção por slot.
+- PGO automatizado para ROMs locais; perfil HLE ou RSP; histórico 135 execuções, 134 válidas.
+- 50 testes Python/C/C++ e integração nativa real do RSP; build integral e jogos ainda a validar.
+
 ## 0.5.0 — JIT nativo, memória e RSP — 2026-12-31
 - JIT: emissão x86-64 de DMULT/DMULTU/DDIV/DDIVU, incluindo casos extremos e preservação dos registradores legados.
 - TLB: combina escala de offset e leitura de LW/LWU dinâmicos, mantendo testes e stubs.

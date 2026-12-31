@@ -53,7 +53,7 @@ class OptimizationTests(unittest.TestCase):
             (d / "build-manifest.json").write_text(json.dumps({"retro64": {"identical_to": "mupen64plus_next_libretro.so"}}))
             with self.assertRaisesRegex(ValueError, "stale"):
                 verify_optimized_build(d, ["retro64-optimized"])
-            item = {"variant": "optimized", "commit": MANIFEST["commit"],
+            item = {"variant": "optimized", "make_args":["HAVE_PARALLEL_RSP=1","R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU"], "commit": MANIFEST["commit"],
                     "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                     "optimization_patch_sha256": hashlib.sha256(optimize.MANIFEST.read_bytes()).hexdigest(),
                     "geometry_patch_sha256": None,

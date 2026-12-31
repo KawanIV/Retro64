@@ -6,7 +6,7 @@
       {
         "commit": "e54b645fc6b8422562327443bda575c65d931fbd",
         "path": "mupen64plus-rsp-paraLLEl/lightning/gnulib",
-        "reason": "HAVE_PARALLEL_RSP=0"
+        "reason": "Not used by checked-in Lightning libretro build"
       }
     ],
     "submodules": [],

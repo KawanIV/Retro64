@@ -1,0 +1,39 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-rsp-paraLLEl/rsp_jit.hpp": {
+      "sha256": "76e58974c7f44fe8e972b4cf2b7156e2fd7fd8553056840cb797a0f65a3b4944",
+      "changes": [
+        {
+          "old": "\tFunc blocks[IMEM_WORDS] = {};",
+          "new": "\tstruct CachedBlock\n\t{\n\t\tstd::vector<uint32_t> words;\n\t\tFunc code = nullptr;\n\t\tunsigned hits = 0;\n\t\tbool promotable = false;\n\t};\n\tCachedBlock *blocks[IMEM_WORDS] = {};\n\tunsigned hot_compilations = 0;"
+        },
+        {
+          "old": "std::unordered_map<uint64_t, Func> cached_blocks[IMEM_WORDS];",
+          "new": "std::unordered_multimap<uint64_t, CachedBlock> cached_blocks[IMEM_WORDS];"
+        },
+        {
+          "old": "Func jit_region(uint64_t hash, unsigned pc_word, unsigned instruction_count);",
+          "new": "Func jit_region(uint64_t hash, unsigned pc_word, unsigned instruction_count, bool hot);"
+        }
+      ]
+    },
+    "mupen64plus-rsp-paraLLEl/rsp_jit.cpp": {
+      "sha256": "7d32fbc17e576fa08c157c9dac51f3ba27de1674423d13219db64d96703f6793",
+      "changes": [
+        {
+          "old": "Func CPU::get_jit_block(uint32_t pc)\n{\n\tpc &= IMEM_SIZE - 1;\n\tuint32_t word_pc = pc >> 2;\n\tauto &block = blocks[word_pc];\n\n\tif (!block)\n\t{\n\t\tunsigned end = (pc + (CODE_BLOCK_SIZE * 2)) >> CODE_BLOCK_SIZE_LOG2;\n\t\tend <<= CODE_BLOCK_SIZE_LOG2 - 2;\n\t\tend = min(end, unsigned(IMEM_SIZE >> 2));\n\t\tend = analyze_static_end(word_pc, end);\n\n\t\tuint64_t hash = hash_imem(word_pc, end - word_pc);\n\t\tauto &ptr = cached_blocks[word_pc][hash];\n\t\tif (ptr)\n\t\t\tblock = ptr;\n\t\telse\n\t\t\tblock = ptr = jit_region(hash, word_pc, end - word_pc);\n\t}\n\treturn block;\n}\n\n",
+          "new": "// A specialization is identified by the exact IMEM words, not the ROM name\n// or a hash alone. No fusion can cross a potential branch entry or a delay slot.\nstatic bool r64_lui_ori(uint32_t a,uint32_t b)\n{\n\tconst unsigned rt=(a>>16)&31;\n\treturn (a>>26)==017 && rt && (b>>26)==015 &&\n\t       ((b>>21)&31)==rt && ((b>>16)&31)==rt;\n}\n\nFunc CPU::get_jit_block(uint32_t pc)\n{\n\tpc &= IMEM_SIZE - 1;\n\tuint32_t word_pc = pc >> 2;\n\tauto &block = blocks[word_pc];\n\tif (!block)\n\t{\n\t\tunsigned end = (pc + (CODE_BLOCK_SIZE * 2)) >> CODE_BLOCK_SIZE_LOG2;\n\t\tend <<= CODE_BLOCK_SIZE_LOG2 - 2;\n\t\tend = min(end, unsigned(IMEM_SIZE >> 2));\n\t\tend = analyze_static_end(word_pc, end);\n\t\tconst unsigned count=end-word_pc;\n\t\tuint64_t hash = hash_imem(word_pc, count);\n\t\tauto &cache=cached_blocks[word_pc];\n\t\tauto range=cache.equal_range(hash);\n\t\tfor(auto it=range.first;it!=range.second;++it)\n\t\t{\n\t\t\tauto &entry=it->second;\n\t\t\tif(entry.words.size()==count &&\n\t\t\t   !memcmp(entry.words.data(),state.imem+word_pc,count*sizeof(uint32_t)))\n\t\t\t{\n\t\t\t\tblock=&entry;\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n\t\tif(!block)\n\t\t{\n\t\t\tauto it=cache.emplace(hash,CachedBlock{});\n\t\t\tblock=&it->second;\n\t\t\tblock->words.assign(state.imem+word_pc,state.imem+end);\n\t\t\tfor(unsigned i=1;i+1<count;i++)\n\t\t\t\tif(r64_lui_ori(block->words[i],block->words[i+1])) block->promotable=true;\n\t\t\tblock->code=jit_region(hash,word_pc,count,false);\n\t\t}\n\t}\n\t// Bounded tier-2 compilation. Existing native code remains owned by the\n\t// allocator; no entry pointer is freed while a generated thunk is running.\n\tif(block->promotable && block->hits<64 && ++block->hits==64 && hot_compilations<128)\n\t{\n\t\t++hot_compilations;\n\t\tblock->code=jit_region(hash_imem(word_pc,block->words.size()),\n\t\t                       word_pc,block->words.size(),true);\n\t}\n\treturn block->code;\n}\n\n"
+        },
+        {
+          "old": "Func CPU::jit_region(uint64_t hash, unsigned pc_word, unsigned instruction_count)",
+          "new": "Func CPU::jit_region(uint64_t hash, unsigned pc_word, unsigned instruction_count, bool hot)"
+        },
+        {
+          "old": "\t\tInstructionInfo inst_info = {};\n\t\tjit_instruction(_jit, (pc_word + i) << 2, instr, inst_info, last_info, i == 0,\n\t\t                (i + 1 < instruction_count) && block_entry[i + 1]);",
+          "new": "\t\tInstructionInfo inst_info = {};\n\t\tif(hot && i>0 && !last_info.branch && i+1<instruction_count &&\n\t\t   !block_entry[i+1] && r64_lui_ori(instr,state.imem[pc_word+i+1]))\n\t\t{\n\t\t\tconst unsigned rt=(instr>>16)&31;\n\t\t\tuint32_t combined=(instr<<16)|(state.imem[pc_word+i+1]&0xffffu);\n\t\t\tregs.immediate_mips_register(_jit,rt,int32_t(combined));\n\t\t\tregs.unlock_mips_register(rt);\n\t\t\t++i;\n\t\t}\n\t\telse\n\t\t\tjit_instruction(_jit, (pc_word + i) << 2, instr, inst_info, last_info, i == 0,\n\t\t\t                (i + 1 < instruction_count) && block_entry[i + 1]);"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithBufferStorage.h": {
+      "sha256": "6786d7ba297113f20ca813a8bb057a9387b20d1d2401d03a2bd03d94bb6ca435",
+      "changes": [
+        {
+          "old": "\t\tu32 m_curIndex;",
+          "new": "\t\tu32 m_curIndex;\n\t\tGLsync m_fence[_maxPBO] = {};\n\t\tbool m_ready[_maxPBO] = {};\n\t\tbool m_valid[_maxPBO] = {};\n\t\tReadColorBufferParams m_params[_maxPBO] = {};\n\t\tvoid _retire(u32 slot, bool wait);"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithBufferStorage.cpp": {
+      "sha256": "1eaf07b8c8aabfe6c6f077b9431a1c973f6f46084f0a069277386e0e46007cfe",
+      "changes": [
+        {
+          "old": "\tglDeleteBuffers(m_numPBO, m_PBO);",
+          "new": "\tfor (u32 index=0;index<m_numPBO;++index)\n\t\t_retire(index,false);\n\tglDeleteBuffers(m_numPBO, m_PBO);"
+        },
+        {
+          "old": "const u8 * ColorBufferReaderWithBufferStorage::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{\n\tGLenum format = GLenum(_params.colorFormat);\n\tGLenum type = GLenum(_params.colorType);\n\n\tm_bindBuffer->bind(Parameter(GL_PIXEL_PACK_BUFFER), ObjectHandle(m_PBO[m_curIndex]));\n\n\tglReadPixels(_params.x0, _params.y0, m_pTexture->width, _params.height, format, type, nullptr);\n\n\tif (!_params.sync) {\n\t\tm_curIndex = (m_curIndex + 1) % m_numPBO;\n\t} else {\n        GLsync fence = nullptr;\n        if (!FunctionWrapper::r64IsThreaded() && ptrFenceSync && ptrClientWaitSync && ptrDeleteSync)\n            fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);\n        if (fence != nullptr) {\n            const GLenum status = ptrClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL);\n            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)\n                glFinish();\n            glDeleteSync(fence);\n        } else {\n            glFinish();\n        }\n\t}\n\n\t_heightOffset = 0;\n\t_stride = m_pTexture->width;\n\n\treturn reinterpret_cast<u8*>(m_PBOData[m_curIndex]);\n}\n\n",
+          "new": "void ColorBufferReaderWithBufferStorage::_retire(u32 slot, bool wait)\n{\n\tif (m_fence[slot] != nullptr) {\n\t\tif (wait) {\n\t\t\tGLenum status=ptrClientWaitSync(m_fence[slot],GL_SYNC_FLUSH_COMMANDS_BIT,1000000000ULL);\n\t\t\tif(status!=GL_ALREADY_SIGNALED && status!=GL_CONDITION_SATISFIED) glFinish();\n\t\t}\n\t\tglDeleteSync(m_fence[slot]);\n\t\tm_fence[slot]=nullptr;\n\t} else if(wait && !m_ready[slot]) {\n\t\tglFinish();\n\t}\n\tif(wait) m_ready[slot]=true;\n}\n\nconst u8 * ColorBufferReaderWithBufferStorage::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{\n\tGLenum format=GLenum(_params.colorFormat), type=GLenum(_params.colorType);\n\tconst u32 write=m_curIndex;\n\t_retire(write,false);\n\tm_bindBuffer->bind(Parameter(GL_PIXEL_PACK_BUFFER), ObjectHandle(m_PBO[write]));\n\tglReadPixels(_params.x0,_params.y0,m_pTexture->width,_params.height,format,type,nullptr);\n\tm_ready[write]=false;\n\tm_valid[write]=true;\n\tm_params[write]=_params;\n\tif(!FunctionWrapper::r64IsThreaded() && ptrFenceSync && ptrClientWaitSync && ptrDeleteSync)\n\t\tm_fence[write]=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);\n\tu32 read=write;\n\tif(_params.sync)\n\t\tfor(u32 slot=0;slot<m_numPBO;slot++) if(slot!=write) m_valid[slot]=false;\n\tif(!_params.sync && m_numPBO>1) {\n\t\tm_curIndex=(write+1)%m_numPBO;\n\t\tconst u32 prev=m_curIndex;\n\t\tconst auto &p=m_params[prev];\n\t\tif(m_valid[prev] && p.x0==_params.x0 && p.y0==_params.y0 &&\n\t\t   p.width==_params.width && p.height==_params.height &&\n\t\t   p.colorFormat==_params.colorFormat && p.colorType==_params.colorType &&\n\t\t   p.colorFormatBytes==_params.colorFormatBytes && !p.sync)\n\t\t\tread=prev;\n\t}\n\t_retire(read,true);\n\t_heightOffset=0;\n\t_stride=m_pTexture->width;\n\treturn reinterpret_cast<u8*>(m_PBOData[read]);\n}\n\n"
+        }
+      ]
+    }
+  }
+}

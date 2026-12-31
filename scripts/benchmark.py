@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import resource
+import re
 import shutil
 import signal
 import statistics
@@ -18,7 +19,7 @@ import tempfile
 import time
 from hardware import collect
 from build import VARIANTS, NEW_GROUPS
-from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS
+from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS, FINAL_GROUPS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -38,9 +39,16 @@ CASES = {
     "retro64-015": ("retro64_015_libretro.so", "next-internal.opt"),
     "retro64-lto": ("retro64_lto_libretro.so", "next-internal.opt"),
     "retro64-pgo": ("retro64_pgo_libretro.so", "next-internal.opt"),
+    "retro64-safe": ("retro64_safe_libretro.so", "next-internal.opt"),
+    "retro64-ssa-eager": ("retro64_ssa_eager_libretro.so", "next-internal.opt"),
+    "retro64-tier060-rsp": ("retro64_tier060_libretro.so", "next-rsp.opt"),
+    "retro64-adaptive": ("retro64_adaptive_libretro.so", "next-internal.opt"),
+    "retro64-050": ("retro64_050_libretro.so", "next-internal.opt"),
+    "next-rsp-reference": ("retro64_rsp_reference_libretro.so", "next-rsp.opt"),
+    "retro64-rsp": ("retro64_rsp_libretro.so", "next-rsp.opt"),
     "retro64-040": ("retro64_040_libretro.so", "next-internal.opt"),
     "retro64-030": ("retro64_030_libretro.so", "next-internal.opt"),
-    **{"retro64-" + k: ("retro64_" + k + "_libretro.so", "next-internal.opt") for k in DEEP_GROUPS + NEXT_GROUPS},
+    **{"retro64-" + k: ("retro64_" + k + "_libretro.so", "next-internal.opt") for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS},
     "retro64-020": ("retro64_020_libretro.so", "next-internal.opt"),
     **{"retro64-" + k + "020": ("retro64_" + k + "020_libretro.so", "next-internal.opt") for k in BASE_GROUPS},
     **{"retro64-" + k + "030": ("retro64_" + k + "030_libretro.so", "next-internal.opt") for k in ADVANCED_GROUPS},
@@ -60,9 +68,10 @@ def verify_optimized_build(dist, labels):
              "retro64-014-instrumented": "reference-014-instrumented",
              "retro64-optimized-instrumented": "optimized-instrumented",
              "retro64-lto": "optimized-lto"}
+    names.update({"retro64-safe":"safe-cpu","retro64-ssa-eager":"ssa-eager","retro64-tier060-rsp":"tier060","retro64-adaptive":"adaptive-cpu","retro64-050":"reference-050","next-rsp-reference":"reference-rsp","retro64-rsp":"optimized-rsp"})
     names["retro64-040"]="reference-040"
     names["retro64-030"]="reference-030"
-    names.update({"retro64-" + k: k for k in DEEP_GROUPS + NEXT_GROUPS})
+    names.update({"retro64-" + k: k for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS})
     names["retro64-020"]="reference-020"
     names.update({"retro64-" + k + "020": k + "020" for k in BASE_GROUPS})
     names.update({"retro64-" + k + "030": k + "030" for k in ADVANCED_GROUPS})
@@ -91,14 +100,17 @@ def verify_optimized_build(dist, labels):
         key, variant, geo, shader, ins = variants[label]
         item = manifest.get(key, {})
         if (item.get("variant") != variant or item.get("commit") != commit or
-                item.get("optimization_patch_sha256") != patch_hash or
+                item.get("optimization_patch_sha256") != (patch_hash if VARIANTS[variant][2] else None) or
                 any(item.get(k + "_patch_sha256") != (digest(v) if k in NEW_GROUPS.get(variant, ()) else None) for k,v in NEW_MANIFESTS.items()) or
+                (variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "optimized-lto", "optimized-instrumented") and "HAVE_PARALLEL_RSP=1" not in item.get("make_args", [])) or
+                (variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","optimized-lto","optimized-instrumented") and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU" not in item.get("make_args", [])) or
+                (variant == "ssa-eager" and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER" not in item.get("make_args", [])) or
                 (variant == "optimized-lto" and "HAVE_LTCG=1" not in item.get("make_args", [])) or
                 item.get("geometry_patch_sha256") != (geo_hash if geo else None) or
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
                 item.get("sha256") != digest(dist / CASES[label][0])):
-            raise ValueError(f"{label}: stale or unverified 0.5.0 build; rebuild the variant.")
+            raise ValueError(f"{label}: stale or unverified 0.6.0 build; rebuild the variant.")
         if item.get("compiler"):
             compilers.add(item["compiler"])
         binaries[label] = item.get("sha256")
@@ -356,6 +368,14 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                     result["error"] = str(e)
         elif "error" not in result:
             result["error"] = "RetroArch did not exit successfully; see retroarch.log"
+    # Optional CPU SSA telemetry from normal teardown. Never invent zero hits
+    # if frontend termination prevented the core from logging the counters.
+    log_text=(folder/"retroarch.log").read_text(errors="replace")
+    matches=re.findall(r"Retro64 SSA: hot_recompiles=(\d+) regions=(\d+) instructions=(\d+) spills=(\d+) hostmask=0x([0-9a-fA-F]+)",log_text)
+    if matches:
+        h,r,i,s,m=matches[-1]
+        result.update(ssa_hot_recompiles=int(h),ssa_regions=int(r),ssa_instructions=int(i),
+                      ssa_spills=int(s),ssa_host_mask="0x"+m,ssa_host_registers_used=int(m,16).bit_count())
     (folder / "result.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     return result
 
