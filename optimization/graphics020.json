@@ -1,0 +1,22 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "GLideN64/src/CRC_OPT.cpp": {
+      "sha256": "b68927bcd8322cada207ce5d716ff4336f814a4d4f3ce75f043a268962b930b4",
+      "changes": [
+        {
+          "old": "unsigned int CRCTable[ 256 ];",
+          "new": "unsigned int CRCTable[ 256 ];\nstatic u32 r64CRCSlice[3][256];"
+        },
+        {
+          "old": "\t\tCRCTable[i] = Reflect( crc, 32 );\n\t}\n}",
+          "new": "\t\tCRCTable[i] = Reflect( crc, 32 );\n\t}\n\tfor (unsigned i=0; i<256; ++i) {\n\t\tu32 c=CRCTable[i];\n\t\tfor (unsigned slice=0; slice<3; ++slice) {\n\t\t\tc=(c >> 8) ^ CRCTable[c & 0xffU];\n\t\t\tr64CRCSlice[slice][i]=c;\n\t\t}\n\t}\n}"
+        },
+        {
+          "old": "\tp = (u8*) buffer;\n\twhile (count--)\n\t\tcrc = (crc >> 8) ^ CRCTable[(crc & 0xFF) ^ *p++];",
+          "new": "\tp = (u8*) buffer;\n\t// Byte order is explicit; polynomial, initial state and final XOR unchanged.\n\twhile (count >= 4) {\n\t\tcrc ^= static_cast<u32>(p[0]) | (static_cast<u32>(p[1])<<8) |\n\t\t\t(static_cast<u32>(p[2])<<16) | (static_cast<u32>(p[3])<<24);\n\t\tcrc = r64CRCSlice[2][crc & 0xffU] ^ r64CRCSlice[1][(crc>>8) & 0xffU] ^\n\t\t\tr64CRCSlice[0][(crc>>16) & 0xffU] ^ CRCTable[crc>>24];\n\t\tp += 4; count -= 4;\n\t}\n\twhile (count--)\n\t\tcrc = (crc >> 8) ^ CRCTable[(crc & 0xFF) ^ *p++];"
+        }
+      ]
+    }
+  }
+}

@@ -42,7 +42,7 @@ class GeometryShaderTests(unittest.TestCase):
         self.assertEqual(VARIANTS["reference-014"][2:], (True,False,False,False))
         self.assertEqual(VARIANTS["geometry"][2:], (True,True,False,False))
         self.assertEqual(VARIANTS["shader"][2:], (True,False,True,False))
-        self.assertEqual(VARIANTS["optimized"][2:], (True,True,True,False))
+        self.assertEqual(VARIANTS["reference-015"][2:], (True,True,True,False))
         with tempfile.TemporaryDirectory() as d:
             for path in (GEOMETRY_MANIFEST,SHADER_MANIFEST):
                 with self.assertRaisesRegex(RuntimeError,"revision mismatch"):

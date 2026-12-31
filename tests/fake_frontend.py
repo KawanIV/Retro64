@@ -32,6 +32,15 @@ audio = AUDIO(lambda l,r: audio_events.append((l,r)))
 batch = BATCH(lambda data,n: n-1)
 poll = POLL(lambda: None)
 input_state = INPUT(lambda *args: 0)
+shutdown = False
+def environment(cmd, data):
+    global shutdown
+    if cmd == 7:
+        shutdown = True
+        return True
+    return False
+env = c.CFUNCTYPE(c.c_bool,c.c_uint,c.c_void_p)(environment)
+proxy.retro_set_environment(env)
 proxy.retro_set_video_refresh(video)
 proxy.retro_set_audio_sample(audio)
 proxy.retro_set_audio_sample_batch(batch)
@@ -47,6 +56,9 @@ frames = int(sys.argv[sys.argv.index("--max-frames")+1])
 for i in range(frames):
     proxy.retro_run()
     time.sleep(.001)
+    if shutdown:
+        frames = i + 1
+        break
 assert len(video_events) == frames and len(audio_events) == frames
 proxy.retro_serialize_size.restype = c.c_size_t
 buf = c.create_string_buffer(proxy.retro_serialize_size())

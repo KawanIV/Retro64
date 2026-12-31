@@ -1,37 +1,46 @@
-# Retro64 0.1.5 — Geometria SIMD e cache de shaders experimental
+# Retro64 0.2.0 — Otimização integrada experimental
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.1.5
+## Atualização 0.2.0
 
-Inclui as otimizações 0.1.4 (provisórias) e acrescenta dois grupos independentes
-de patches: geometria SSE2/iluminação e cache de seleção de shaders. O código
-base Mupen64Plus-Next permanece intacto; é possível reconstruir e comparar
-cada grupo, a referência 0.1.4 e o candidato completo.
+Mantém provisoriamente a base gráfica 0.1.4 e adiciona três grupos de
+otimização: áudio RSP HLE (SSE2/AVX2), cache de alocação do JIT MIPS e CRC
+gráfico. Geometria/shaders de 0.1.5 ficam opt-in para investigação: os logs
+não demonstraram vantagem consistente. O núcleo de emulação continua C/C++;
+Rust é utilizado em um utilitário independente de análise e recomendação.
 
 Extraia o ZIP em ~/Projetos mesclando com a pasta Retro64 existente.
-Preserve upstream/, dist/, results/ e .git. Com a imagem Docker e os
-fontes já instalados, execute:
+Preserve upstream/, dist/, results/ e .git. Com a imagem Docker e fontes
+já instalados, execute:
 
 ```bash
+cd ~/Projetos/Retro64
 bash build.sh --target comparison --jobs 4 --offline
+python3 scripts/benchmark.py "../Super Mario 64 (USA).z64"
 ```
 
-O comando recompila o Next, a referência 0.1.4 e o candidato 0.1.5.
-Se a imagem ou os fontes estiverem ausentes, retire --offline.
-Benchmark dos três núcleos (cinco rodadas, perfil idêntico):
+Somente Next e Retro64 atual são compilados e comparados por padrão.
+São cinco rodadas alternadas, com 18.000 chamadas retro_run por execução,
+1.800 de aquecimento e perfil idêntico em throughput. O proxy solicita
+encerramento na chamada exata; contagens divergentes continuam inválidas.
+Se a imagem ou fontes não existirem, retire --offline.
+Pasta de logs: results/<data-hora>/ (compacte somente a última).
 
-```bash
-python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases next-internal-reference retro64-014 retro64-optimized --mode throughput --frames 18000 --warmup 1800 --repeat 5 --timeout 300
-```
+Alvos adicionais, nunca obrigatórios para atualização:
+- `isolation`: 0.1.4, áudio, JIT, CRC e candidato.
+- `legacy-isolation`: 0.1.4, geometria, shaders e 0.1.5 completo.
+- `diagnostics`: Next e Retro64 atual com instrumentação interna.
+- `optimized-lto`: candidato atual com LTO experimental.
+- `parallel`: ParaLLEl-N64, apenas se quiser comparação adicional.
+- Rust opcional: `bash scripts/build-rust.sh`, seguido de
+  `dist/retro64-calibrate results/<data-hora>/calibration.tsv`.
 
-Para atribuir ganhos a cada grupo, use `bash build.sh --target isolation --jobs 4 --offline`.
-Para comparar os tempos internos com o mesmo nível de instrumentação, use
-`bash build.sh --target diagnostics --jobs 4 --offline`.
-Veja [o procedimento detalhado da 0.1.5](docs/OTIMIZACAO_0.1.5.md).
-A versão 0.1.4 e a instrumentação original estão documentadas historicamente.
+Veja [as alterações e validação](docs/OTIMIZACAO_0.2.0.md) e
+[o mapa da arquitetura N64](docs/ARQUITETURA_OTIMIZACOES_N64.md).
+O histórico agregado de 95 execuções está em benchmarks/history.csv.
 Não há ROMs, binários ou árvores upstream completas no ZIP.
 
 ## 1. Compilar no Windows com Docker Desktop
@@ -82,14 +91,14 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato completo 0.1.5 (sem instrumentação interna) |
+| retro64_libretro.so | candidato completo 0.2.0 (sem instrumentação interna) |
 | retro64_014_libretro.so | referência 0.1.4 recompilada |
-| retro64_geometry_libretro.so | 0.1.4 + somente geometria (isolation) |
-| retro64_shader_libretro.so | 0.1.4 + somente shaders (isolation) |
+| retro64_geometry_libretro.so | 0.1.4 + somente geometria (legacy-isolation) |
+| retro64_shader_libretro.so | 0.1.4 + somente shaders (legacy-isolation) |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
 | retro64_instrumented_libretro.so | referência diagnóstica sem otimizações |
 | retro64_014_instrumented_libretro.so | referência 0.1.4 instrumentada |
-| retro64_optimized_instrumented_libretro.so | candidato 0.1.5 instrumentado |
+| retro64_optimized_instrumented_libretro.so | candidato 0.2.0 instrumentado |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 
@@ -112,10 +121,11 @@ Feche outras instâncias do RetroArch. Use ROMs legalmente obtidas, em formato
 python3 scripts/benchmark.py "/caminho/para/jogo.z64"
 ```
 
-O padrão executa três rodadas em ordem rotativa:
+O padrão executa cinco rodadas em ordem rotativa:
 1. Mupen64Plus-Next + GLideN64.
-2. ParaLLEl-N64 + Glide64.
-3. ParaLLEl-N64 + Rice.
+2. Retro64 0.2.0 + GLideN64.
+
+ParaLLEl-N64 permanece disponível como referência opcional, com os alvos e casos explícitos.
 
 São solicitadas resolução de 320x240, HLE RSP e recompilação dinâmica; opções
 podem variar conforme a revisão e o driver. Não há alteração forçada das regras
@@ -127,12 +137,12 @@ Para teste rápido:
 python3 scripts/benchmark.py "/caminho/jogo.z64" --frames 600 --warmup 100 --repeat 1
 ```
 
-Para teste de capacidade com sincronização de VSync/áudio desabilitada:
+Para teste de capacidade (modo padrão), com sincronização de VSync/áudio desabilitada:
 ```bash
 python3 scripts/benchmark.py "/caminho/jogo.z64" --mode throughput
 ```
 Esse modo solicita menor limitação externa, mas frontend, compositor e driver
-podem continuar limitando a velocidade. Não use como configuração normal de jogo.
+podem continuar limitando a velocidade. Não use como configuração normal de jogo. Para verificar tempo real, use `--mode realtime --frames 3600 --warmup 300 --repeat 2`.
 
 Para testar somente Next contra Retro64 com opções gráficas idênticas:
 ```bash
@@ -151,6 +161,7 @@ A pasta `results/<data-hora>/` contém:
 - metadata.json: CPU, flags, RAM, GPU/driver quando ferramentas estão instaladas,
   versão RetroArch, hash da ROM e do profiler.
 - summary.csv: resultados individuais de cada repetição.
+- calibration.tsv: entrada para análise Rust opcional.
 - results.json: mesmos resultados estruturados.
 - trace.csv, requested-core-options.opt, requested-retroarch.cfg, retroarch.log
   e result.json por execução.

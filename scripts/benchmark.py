@@ -17,6 +17,8 @@ import sys
 import tempfile
 import time
 from hardware import collect
+from build import VARIANTS, NEW_GROUPS
+from optimize import NEW_MANIFESTS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -33,6 +35,9 @@ CASES = {
     "retro64-instrumented": ("retro64_instrumented_libretro.so", "next-internal.opt"),
     "parallel-glide64": ("parallel_n64_libretro.so", "parallel-glide64.opt"),
     "parallel-rice": ("parallel_n64_libretro.so", "parallel-rice.opt"),
+    "retro64-015": ("retro64_015_libretro.so", "next-internal.opt"),
+    "retro64-lto": ("retro64_lto_libretro.so", "next-internal.opt"),
+    **{"retro64-" + k + "020": ("retro64_" + k + "020_libretro.so", "next-internal.opt") for k in NEW_MANIFESTS},
 }
 
 
@@ -43,15 +48,14 @@ def digest(path):
 
 def verify_optimized_build(dist, labels):
     """Reject stale binaries, incomplete patch combinations and mixed toolchains."""
-    variants = {
-        "retro64": ("retro64", "optimized", True, True, False),
-        "retro64-optimized": ("retro64", "optimized", True, True, False),
-        "retro64-014": ("reference-014", "reference-014", False, False, False),
-        "retro64-geometry": ("geometry", "geometry", True, False, False),
-        "retro64-shader": ("shader", "shader", False, True, False),
-        "retro64-014-instrumented": ("reference-014-instrumented", "reference-014-instrumented", False, False, True),
-        "retro64-optimized-instrumented": ("optimized-instrumented", "optimized-instrumented", True, True, True),
-    }
+    names = {"retro64": "optimized", "retro64-optimized": "optimized",
+             "retro64-014": "reference-014", "retro64-015": "reference-015",
+             "retro64-geometry": "geometry", "retro64-shader": "shader",
+             "retro64-014-instrumented": "reference-014-instrumented",
+             "retro64-optimized-instrumented": "optimized-instrumented",
+             "retro64-lto": "optimized-lto"}
+    names.update({"retro64-" + k + "020": k + "020" for k in NEW_MANIFESTS})
+    variants = {label: (VARIANTS[v][0], v, *VARIANTS[v][3:]) for label,v in names.items()}
     selected = [label for label in labels if label in variants]
     if not selected:
         return None
@@ -69,11 +73,13 @@ def verify_optimized_build(dist, labels):
         item = manifest.get(key, {})
         if (item.get("variant") != variant or item.get("commit") != commit or
                 item.get("optimization_patch_sha256") != patch_hash or
+                any(item.get(k + "_patch_sha256") != (digest(v) if k in NEW_GROUPS.get(variant, ()) else None) for k,v in NEW_MANIFESTS.items()) or
+                (variant == "optimized-lto" and "HAVE_LTCG=1" not in item.get("make_args", [])) or
                 item.get("geometry_patch_sha256") != (geo_hash if geo else None) or
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
                 item.get("sha256") != digest(dist / CASES[label][0])):
-            raise ValueError(f"{label}: stale or unverified 0.1.5 build; rebuild the variant.")
+            raise ValueError(f"{label}: stale or unverified 0.2.0 build; rebuild the variant.")
         if item.get("compiler"):
             compilers.add(item["compiler"])
         binaries[label] = item.get("sha256")
@@ -251,6 +257,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         shutil.copy2(private / "retroarch.cfg", folder / "requested-retroarch.cfg")
         env = os.environ.copy()
         env.update(RETRO64_TARGET_CORE=str(core), RETRO64_PROFILE_OUT=str(trace),
+                   RETRO64_PROFILE_MAX_RUNS=str(a.frames),
                    XDG_CONFIG_HOME=str(private / "config"), XDG_CACHE_HOME=str(private / "cache"),
                    XDG_DATA_HOME=str(private / "data"))
         env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
@@ -259,7 +266,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
             env["RETRO64_INTERNAL_PROFILE_OUT"] = str(folder / "internal.json")
             env["RETRO64_INTERNAL_WARMUP"] = str(a.warmup)
         cmd = [retroarch, "--verbose", "--config", str(private / "retroarch.cfg"),
-               "--max-frames", str(a.frames), "-L", str(proxy), str(rom)]
+               "--max-frames", str(a.frames * 4), "-L", str(proxy), str(rom)]
         result["requested_frames"] = a.frames
         result["warmup_frames"] = a.warmup
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -306,19 +313,19 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("rom", type=Path, help="Local authorized ROM (.z64/.n64/.v64)")
     p.add_argument("--cases", nargs="+", choices=list(CASES),
-                   default=["next", "parallel-glide64", "parallel-rice"])
-    p.add_argument("--frames", type=int, default=1800)
-    p.add_argument("--warmup", type=int, default=300)
-    p.add_argument("--repeat", type=int, default=3)
-    p.add_argument("--mode", choices=["realtime", "throughput"], default="realtime")
-    p.add_argument("--timeout", type=float, default=180)
+                   default=["next-internal-reference", "retro64-optimized"])
+    p.add_argument("--frames", type=int, default=18000)
+    p.add_argument("--warmup", type=int, default=1800)
+    p.add_argument("--repeat", type=int, default=5)
+    p.add_argument("--mode", choices=["realtime", "throughput"], default="throughput")
+    p.add_argument("--timeout", type=float, default=600)
     p.add_argument("--video-driver", choices=["gl", "glcore"], default="gl")
     p.add_argument("--audio-driver")
     p.add_argument("--retroarch", default="retroarch")
     p.add_argument("--dist", type=Path, default=DIST)
     p.add_argument("--out", type=Path)
     a = p.parse_args()
-    if not 0 <= a.warmup <= a.frames - 2 or not 1 <= a.repeat <= 20 or a.timeout <= 0:
+    if not 2 <= a.frames <= 100000000 or not 0 <= a.warmup <= a.frames - 2 or not 1 <= a.repeat <= 20 or a.timeout <= 0:
         p.error("Invalid frames, warmup, repeat or timeout.")
     if len(set(a.cases)) != len(a.cases):
         p.error("Duplicate cases.")
@@ -369,6 +376,11 @@ def main():
         writer = csv.DictWriter(f, fieldnames=columns)
         writer.writeheader()
         writer.writerows(results)
+    with (output / "calibration.tsv").open("w", newline="") as f:
+        fields = ["case", "repeat", "status", "retro_run_hz", "nominal_core_hz", "audio_batch_shortfall_frames"]
+        w = csv.DictWriter(f, fieldnames=fields, delimiter="\t", extrasaction="ignore")
+        w.writeheader()
+        w.writerows(results)
     print("Results:", output)
     return 0 if all(r["status"].startswith("measured_") for r in results) else 1
 

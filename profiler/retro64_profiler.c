@@ -14,6 +14,7 @@
 #include <time.h>
 #include <stdatomic.h>
 #include <locale.h>
+#include <errno.h>
 
 struct retro_game_info;
 struct retro_system_info;
@@ -38,6 +39,8 @@ static FILE *trace;
 static locale_t numeric_locale;
 static uint64_t index_run, previous_start;
 static double nominal_fps;
+static uint64_t max_runs;
+static env_cb frontend_env;
 static video_cb frontend_video;
 static audio_cb frontend_audio;
 static audio_batch_cb frontend_batch;
@@ -72,7 +75,10 @@ static uint64_t now_ns(void) {
 #define FWD_RET(type, name, args, vals) \
     type name args { static type (*fn) args; if (!fn) fn = (type (*) args)symbol(#name); return fn vals; }
 
-FWD_VOID(retro_set_environment, (env_cb cb), (cb))
+void retro_set_environment(env_cb cb) {
+    frontend_env = cb;
+    ((void (*)(env_cb))symbol("retro_set_environment"))(cb);
+}
 FWD_VOID(retro_set_input_poll, (poll_cb cb), (cb))
 FWD_VOID(retro_set_input_state, (input_cb cb), (cb))
 FWD_RET(unsigned, retro_api_version, (void), ())
@@ -134,6 +140,16 @@ void retro_init(void) {
     if (!trace) fail("cannot exclusively create trace output");
     if (setvbuf(trace, NULL, _IOFBF, 65536)) fail("cannot buffer trace");
     fputs("run,start_ns,duration_ns,start_delta_ns,nominal_fps,video_nonnull,video_null,audio_requested,audio_accepted\n", trace);
+    const char *limit = getenv("RETRO64_PROFILE_MAX_RUNS");
+    max_runs = 0;
+    if (limit) {
+        char *end;
+        errno = 0;
+        unsigned long long value = strtoull(limit, &end, 10);
+        if (errno || limit[0] < '0' || limit[0] > '9' || *end || !value || !frontend_env)
+            fail("invalid profiler run limit or missing frontend callback");
+        max_runs = value;
+    }
     index_run = previous_start = 0;
     nominal_fps = 0.0;
     ((void (*)(void))symbol("retro_init"))();
@@ -171,4 +187,5 @@ void retro_run(void) {
         (unsigned long long)atomic_load_explicit(&audio_accepted, memory_order_relaxed));
     if (!uselocale(previous_locale)) fail("failed to restore numeric locale");
     if (written < 0) fail("failed to write trace");
+    if (max_runs && index_run == max_runs) frontend_env(7 /* RETRO_ENVIRONMENT_SHUTDOWN */, NULL);
 }

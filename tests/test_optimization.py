@@ -56,8 +56,8 @@ class OptimizationTests(unittest.TestCase):
             item = {"variant": "optimized", "commit": MANIFEST["commit"],
                     "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                     "optimization_patch_sha256": hashlib.sha256(optimize.MANIFEST.read_bytes()).hexdigest(),
-                    "geometry_patch_sha256": hashlib.sha256(optimize.GEOMETRY_MANIFEST.read_bytes()).hexdigest(),
-                    "shader_patch_sha256": hashlib.sha256(optimize.SHADER_MANIFEST.read_bytes()).hexdigest()}
+                    "geometry_patch_sha256": None,
+                    "shader_patch_sha256": None, **{k + "_patch_sha256": hashlib.sha256(v.read_bytes()).hexdigest() for k,v in optimize.NEW_MANIFESTS.items()}}
             (d / "build-manifest.json").write_text(json.dumps({"retro64": item}))
             self.assertIsNotNone(verify_optimized_build(d, ["retro64-optimized"]))
             binary.write_bytes(b"changed")

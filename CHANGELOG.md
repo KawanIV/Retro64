@@ -1,4 +1,14 @@
 # Changelog
+## 0.2.0 — Otimização integrada experimental — 2026-12-31
+- RSP HLE: SIMD SSE2/AVX2 em áudio de ponto fixo; transferências alinhadas e fallback escalar.
+- JIT x86-64: pool limitado de 512 nós de mapeamento liberados.
+- GLideN64: CRC32 estrito slicing-by-4, sem alterar chaves XXH3.
+- Preserva a base 0.1.4; grupos antigos disponíveis sob demanda.
+- Build LTO opcional e utilitário Rust de análise/autocalibração consultiva.
+- Benchmark de dois núcleos, limite exato de chamadas, histórico agregado de 95 execuções.
+- 23 testes automatizados aprovados; três unidades de tradução modificadas compiladas separadamente.
+- Build integral, Rust e desempenho em hardware real ainda pendentes.
+
 ## 0.1.5 — Geometria SIMD e cache de shaders — 2026-12-31
 - Multiplicação de matrizes 4x4 SSE2 com fallback para alias, ISA e autoverificação numérica.
 - Transformação SIMD de vértices e vetores, clipping por máscara SSE2.

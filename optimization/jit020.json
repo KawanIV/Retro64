@@ -1,0 +1,38 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "// Add virtual address mapping for 32-bit compiled block\nstatic struct ll_entry *ll_add_32",
+          "new": "// Bounded reuse of dead mapping nodes, not compiled code or guest memory.\n#define R64_LL_POOL_LIMIT 512U\nstatic struct ll_entry *r64_ll_pool;\nstatic unsigned r64_ll_pool_size;\n\nstatic struct ll_entry *r64_ll_alloc(void)\n{\n  struct ll_entry *entry=r64_ll_pool;\n  if(entry) {\n    r64_ll_pool=entry->next;\n    --r64_ll_pool_size;\n    return entry;\n  }\n  return (struct ll_entry *)malloc(sizeof(struct ll_entry));\n}\n\nstatic void r64_ll_release(struct ll_entry *entry)\n{\n  if(r64_ll_pool_size >= R64_LL_POOL_LIMIT) {\n    free(entry);\n    return;\n  }\n  entry->next=r64_ll_pool;\n  r64_ll_pool=entry;\n  ++r64_ll_pool_size;\n}\n\nstatic void r64_ll_flush(void)\n{\n  while(r64_ll_pool) {\n    struct ll_entry *next=r64_ll_pool->next;\n    free(r64_ll_pool);\n    r64_ll_pool=next;\n  }\n  r64_ll_pool_size=0;\n}\n\n// Add virtual address mapping for 32-bit compiled block\nstatic struct ll_entry *ll_add_32"
+        },
+        {
+          "old": "new_entry=(struct ll_entry *)malloc(sizeof(struct ll_entry));",
+          "new": "new_entry=r64_ll_alloc();"
+        },
+        {
+          "old": "      free(*cur);\n      *cur=next;",
+          "new": "      r64_ll_release(*cur);\n      *cur=next;"
+        },
+        {
+          "old": "      free(cur);\n      cur=next;",
+          "new": "      r64_ll_release(cur);\n      cur=next;"
+        },
+        {
+          "old": "    next=head->next;\n    free(head);\n    head=next;\n  }\n  head=jump_out[page];",
+          "new": "    next=head->next;\n    r64_ll_release(head);\n    head=next;\n  }\n  head=jump_out[page];"
+        },
+        {
+          "old": "    next=head->next;\n    free(head);\n    head=next;\n  }\n}\n\nvoid invalidate_block",
+          "new": "    next=head->next;\n    r64_ll_release(head);\n    head=next;\n  }\n}\n\nvoid invalidate_block"
+        },
+        {
+          "old": "  for(n=0;n<4096;n++) ll_clear(jump_dirty+n);\n  assert(copy_size==0);",
+          "new": "  for(n=0;n<4096;n++) ll_clear(jump_dirty+n);\n  r64_ll_flush();\n  assert(copy_size==0);"
+        }
+      ]
+    }
+  }
+}
