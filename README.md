@@ -1,16 +1,16 @@
-# Retro64 0.2.0 — Otimização integrada experimental
+# Retro64 0.3.0 — Advanced Dynarec & Microcode Optimization
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.2.0
+## Atualização 0.3.0
 
-Mantém provisoriamente a base gráfica 0.1.4 e adiciona três grupos de
-otimização: áudio RSP HLE (SSE2/AVX2), cache de alocação do JIT MIPS e CRC
-gráfico. Geometria/shaders de 0.1.5 ficam opt-in para investigação: os logs
-não demonstraram vantagem consistente. O núcleo de emulação continua C/C++;
-Rust é utilizado em um utilitário independente de análise e recomendação.
+Quatro novos grupos sobre a base 0.2.0: recompilador VR4300 x86-64,
+identificação HLE de microcódigos, roteamento vetorial SSE2 no RSP CXD4
+(LLE), cache de microcódigos gráficos GLideN64. Inclui perfil diagnóstico
+de endereços MIPS e treinamento GCC PGO opcional. O núcleo permanece C/C++;
+Rust continua no calibrador independente.
 
 Extraia o ZIP em ~/Projetos mesclando com a pasta Retro64 existente.
 Preserve upstream/, dist/, results/ e .git. Com a imagem Docker e fontes
@@ -30,17 +30,18 @@ Se a imagem ou fontes não existirem, retire --offline.
 Pasta de logs: results/<data-hora>/ (compacte somente a última).
 
 Alvos adicionais, nunca obrigatórios para atualização:
-- `isolation`: 0.1.4, áudio, JIT, CRC e candidato.
+- `isolation`: 0.2.0, quatro grupos 0.3.0 isolados e candidato.
 - `legacy-isolation`: 0.1.4, geometria, shaders e 0.1.5 completo.
 - `diagnostics`: Next e Retro64 atual com instrumentação interna.
 - `optimized-lto`: candidato atual com LTO experimental.
 - `parallel`: ParaLLEl-N64, apenas se quiser comparação adicional.
+- PGO experimental (nativo, GCC): veja [procedimento](docs/PGO_0.3.0.md).
 - Rust opcional: `bash scripts/build-rust.sh`, seguido de
   `dist/retro64-calibrate results/<data-hora>/calibration.tsv`.
 
-Veja [as alterações e validação](docs/OTIMIZACAO_0.2.0.md) e
+Veja [as alterações e validação](docs/OTIMIZACAO_0.3.0.md) e
 [o mapa da arquitetura N64](docs/ARQUITETURA_OTIMIZACOES_N64.md).
-O histórico agregado de 95 execuções está em benchmarks/history.csv.
+O histórico agregado de 105 execuções está em benchmarks/history.csv.
 Não há ROMs, binários ou árvores upstream completas no ZIP.
 
 ## 1. Compilar no Windows com Docker Desktop
@@ -91,14 +92,14 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato completo 0.2.0 (sem instrumentação interna) |
+| retro64_libretro.so | candidato completo 0.3.0 (sem instrumentação interna) |
 | retro64_014_libretro.so | referência 0.1.4 recompilada |
 | retro64_geometry_libretro.so | 0.1.4 + somente geometria (legacy-isolation) |
 | retro64_shader_libretro.so | 0.1.4 + somente shaders (legacy-isolation) |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
 | retro64_instrumented_libretro.so | referência diagnóstica sem otimizações |
 | retro64_014_instrumented_libretro.so | referência 0.1.4 instrumentada |
-| retro64_optimized_instrumented_libretro.so | candidato 0.2.0 instrumentado |
+| retro64_optimized_instrumented_libretro.so | candidato 0.3.0 instrumentado |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 
@@ -123,7 +124,7 @@ python3 scripts/benchmark.py "/caminho/para/jogo.z64"
 
 O padrão executa cinco rodadas em ordem rotativa:
 1. Mupen64Plus-Next + GLideN64.
-2. Retro64 0.2.0 + GLideN64.
+2. Retro64 0.3.0 + GLideN64.
 
 ParaLLEl-N64 permanece disponível como referência opcional, com os alvos e casos explícitos.
 

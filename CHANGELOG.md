@@ -1,4 +1,14 @@
 # Changelog
+## 0.3.0 — Advanced Dynarec & Microcode Optimization — 2026-12-31
+- SSE2 para busca de registradores, constantes e cache de links.
+- Emissão x86-64 compacta, SETcc/MOVZX e fastmem LW constante protegido.
+- Cache HLE limitado e validado por conteúdo, seleção viva de áudio/IMEM, checksum SSE2.
+- RSP CXD4: roteamento SIMD direto dos elementos vetoriais.
+- GLideN64: cache limitado de snapshots de microcódigo e proteção do parser.
+- Perfil diagnóstico de consultas JIT, recompilações e treinamento GCC PGO opcional.
+- 105 execuções históricas, comparação padrão de dois núcleos.
+- 29 testes automatizados aprovados; build integral e jogos pendentes.
+
 ## 0.2.0 — Otimização integrada experimental — 2026-12-31
 - RSP HLE: SIMD SSE2/AVX2 em áudio de ponto fixo; transferências alinhadas e fallback escalar.
 - JIT x86-64: pool limitado de 512 nós de mapeamento liberados.

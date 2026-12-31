@@ -18,7 +18,7 @@ import tempfile
 import time
 from hardware import collect
 from build import VARIANTS, NEW_GROUPS
-from optimize import NEW_MANIFESTS
+from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -37,7 +37,10 @@ CASES = {
     "parallel-rice": ("parallel_n64_libretro.so", "parallel-rice.opt"),
     "retro64-015": ("retro64_015_libretro.so", "next-internal.opt"),
     "retro64-lto": ("retro64_lto_libretro.so", "next-internal.opt"),
-    **{"retro64-" + k + "020": ("retro64_" + k + "020_libretro.so", "next-internal.opt") for k in NEW_MANIFESTS},
+    "retro64-pgo": ("retro64_pgo_libretro.so", "next-internal.opt"),
+    "retro64-020": ("retro64_020_libretro.so", "next-internal.opt"),
+    **{"retro64-" + k + "020": ("retro64_" + k + "020_libretro.so", "next-internal.opt") for k in BASE_GROUPS},
+    **{"retro64-" + k + "030": ("retro64_" + k + "030_libretro.so", "next-internal.opt") for k in ADVANCED_GROUPS},
 }
 
 
@@ -54,10 +57,20 @@ def verify_optimized_build(dist, labels):
              "retro64-014-instrumented": "reference-014-instrumented",
              "retro64-optimized-instrumented": "optimized-instrumented",
              "retro64-lto": "optimized-lto"}
-    names.update({"retro64-" + k + "020": k + "020" for k in NEW_MANIFESTS})
+    names["retro64-020"]="reference-020"
+    names.update({"retro64-" + k + "020": k + "020" for k in BASE_GROUPS})
+    names.update({"retro64-" + k + "030": k + "030" for k in ADVANCED_GROUPS})
     variants = {label: (VARIANTS[v][0], v, *VARIANTS[v][3:]) for label,v in names.items()}
     selected = [label for label in labels if label in variants]
-    if not selected:
+    pgo = None
+    if "retro64-pgo" in labels:
+        pgo=json.loads((dist/"pgo-manifest.json").read_text())
+        paths=[ROOT/"optimization"/"edits.json",*NEW_MANIFESTS.values()]
+        if (pgo.get("sha256")!=digest(dist/CASES["retro64-pgo"][0]) or
+            pgo.get("patches")!={p.name:digest(p) for p in paths} or
+            pgo.get("commit")!=json.loads((ROOT/"sources.lock.json").read_text())["next"]["commit"]):
+            raise ValueError("Stale or mismatched PGO build.")
+    if not selected and pgo is None:
         return None
     manifest = json.loads((dist / "build-manifest.json").read_text())
     lock = json.loads((ROOT / "sources.lock.json").read_text())
@@ -66,8 +79,8 @@ def verify_optimized_build(dist, labels):
     geo_hash = digest(ROOT / "optimization" / "geometry.json")
     shader_hash = digest(ROOT / "optimization" / "shader.json")
     ins_hash = digest(ROOT / "instrumentation" / "edits.json")
-    compilers = set()
-    binaries = {}
+    compilers = {pgo["gcc"]} if pgo else set()
+    binaries = {"retro64-pgo":pgo["sha256"]} if pgo else {}
     for label in selected:
         key, variant, geo, shader, ins = variants[label]
         item = manifest.get(key, {})
@@ -79,7 +92,7 @@ def verify_optimized_build(dist, labels):
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
                 item.get("sha256") != digest(dist / CASES[label][0])):
-            raise ValueError(f"{label}: stale or unverified 0.2.0 build; rebuild the variant.")
+            raise ValueError(f"{label}: stale or unverified 0.3.0 build; rebuild the variant.")
         if item.get("compiler"):
             compilers.add(item["compiler"])
         binaries[label] = item.get("sha256")
@@ -99,6 +112,7 @@ def verify_optimized_build(dist, labels):
         raise ValueError("Reference and candidate use different recorded compilers; rebuild comparison.")
     if len(set(binaries.values())) != len(binaries):
         raise ValueError("Comparison contains identical core hashes; use distinct variants.")
+    if pgo: manifest["pgo"] = pgo
     return manifest
 
 

@@ -48,7 +48,11 @@
         },
         {
           "old": "int new_recompile_block(int addr)\n{",
-          "new": "int new_recompile_block(int addr)\n{\n  R64_SCOPE(R64_JIT_COMPILE);"
+          "new": "int new_recompile_block(int addr)\n{\n  R64_SCOPE(R64_JIT_COMPILE);\n  r64_jit_observe((uint32_t)addr,1);"
+        },
+        {
+          "old": "void *get_addr_ht(u_int vaddr)\n{",
+          "new": "void *get_addr_ht(u_int vaddr)\n{\n  r64_jit_observe(vaddr,0);"
         }
       ]
     },

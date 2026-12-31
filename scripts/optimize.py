@@ -12,7 +12,10 @@ GEOMETRY_MANIFEST = MANIFEST.with_name("geometry.json")
 SHADER_MANIFEST = MANIFEST.with_name("shader.json")
 
 
-NEW_MANIFESTS = {k: MANIFEST.with_name(k + "020.json") for k in ("audio", "jit", "graphics")}
+BASE_GROUPS = ("audio", "jit", "graphics")
+ADVANCED_GROUPS = ("dynarec", "microcode", "rspvec", "display")
+NEW_MANIFESTS = {k: MANIFEST.with_name(k + ("020.json" if k in BASE_GROUPS else "030.json"))
+                 for k in BASE_GROUPS + ADVANCED_GROUPS}
 
 
 def apply_many(tree, commit, manifest_paths):

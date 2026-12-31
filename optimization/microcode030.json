@@ -1,0 +1,44 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-rsp-hle/src/ucodes.h": {
+      "sha256": "6999fd206b105fa565b1c361a146688eec598e7247837eb14da0e99b2ecdae4a",
+      "changes": [
+        {
+          "old": "    uint16_t     uc_dsize;\n    ucode_func_t uc_pfunc;",
+          "new": "    uint32_t     uc_dsize;\n    uint32_t     uc_size, task_type;\n    int          gfx_mode, aud_mode;\n    uint32_t     code_bytes;\n    uint8_t      code[1984]; // largest byte range read by normal-task detector\n    ucode_func_t uc_pfunc;"
+        },
+        {
+          "old": "    int count;\n};",
+          "new": "    int count;\n    unsigned next, recent;\n};"
+        }
+      ]
+    },
+    "mupen64plus-rsp-hle/src/hle.c": {
+      "sha256": "2bb99faac2110104b5f1ca137670b01e2cace1e00a44bece96e2f4215c5421e6",
+      "changes": [
+        {
+          "old": "#include <stdint.h>",
+          "new": "#include <stdint.h>\n#include <string.h>\n#if defined(__SSE2__) && defined(__x86_64__)\n#include <emmintrin.h>\n#endif"
+        },
+        {
+          "old": "void hle_execute(struct hle_t* hle)\n{\n    uint32_t uc_start = *dmem_u32(hle, TASK_UCODE);\n    uint32_t uc_dstart = *dmem_u32(hle, TASK_UCODE_DATA);\n    uint32_t uc_dsize = *dmem_u32(hle, TASK_UCODE_DATA_SIZE);\n\n    bool match = false;\n    struct cached_ucodes_t * cached_ucodes = &hle->cached_ucodes;\n    struct ucode_info_t *info = NULL;\n    if (cached_ucodes->count > 0)\n        info = &cached_ucodes->infos[cached_ucodes->count-1];\n    for (int i = 0; i < cached_ucodes->count; i++)\n    {\n        if (info->uc_start == uc_start && info->uc_dstart == uc_dstart && info->uc_dsize == uc_dsize)\n        {\n            match = true;\n            break;\n        }\n        info--;\n    }\n\n    if (!match)\n    {\n        info = &cached_ucodes->infos[cached_ucodes->count];\n        info->uc_start = uc_start;\n        info->uc_dstart = uc_dstart;\n        info->uc_dsize = uc_dsize;\n        info->uc_pfunc = task_detection(hle);\n        cached_ucodes->count++;\n        assert(cached_ucodes->count <= CACHED_UCODES_MAX_SIZE);\n        assert(info->uc_pfunc != NULL);\n    }\n\n    info->uc_pfunc(hle);\n}",
+          "new": "static bool r64_ucode_match(const struct ucode_info_t *e, uint32_t start,\n                            uint32_t dstart, uint32_t dsize, uint32_t usize,\n                            uint32_t type, int gfx, int aud,\n                            const uint8_t *code, uint32_t bytes)\n{\n    return e->uc_start==start && e->uc_dstart==dstart && e->uc_dsize==dsize &&\n           e->uc_size==usize && e->task_type==type && e->gfx_mode==gfx &&\n           e->aud_mode==aud && e->code_bytes==bytes &&\n           memcmp(e->code,code,bytes)==0;\n}\n\nvoid hle_execute(struct hle_t* hle)\n{\n    // Audio identification is a few live word reads. Do not apply an address-only\n    // cache to it, or to non-OSTask IMEM (which DMA can replace at any time).\n    uint32_t type=*dmem_u32(hle,TASK_TYPE);\n    if(!is_task(hle) || type==2) {\n        task_detection(hle)(hle);\n        return;\n    }\n    uint32_t start=*dmem_u32(hle,TASK_UCODE);\n    uint32_t dstart=*dmem_u32(hle,TASK_UCODE_DATA);\n    uint32_t dsize=*dmem_u32(hle,TASK_UCODE_DATA_SIZE);\n    uint32_t usize=*dmem_u32(hle,TASK_UCODE_SIZE);\n    uint32_t bytes=min(usize,0xf80)>>1;\n    if(bytes<1488) bytes=1488;\n    // No RDRAM-size field in RSP_INFO. Only take a snapshot inside the\n    // minimum 4 MiB backing range; elsewhere defer to original detector.\n    uint32_t physical=start & 0xffffffU;\n    if((physical&3U) || physical>0x400000U-bytes) {\n        task_detection(hle)(hle);\n        return;\n    }\n    const uint8_t *code=hle->dram+physical;\n    struct cached_ucodes_t *cache=&hle->cached_ucodes;\n    if(cache->count==0) cache->next=cache->recent=0;\n    if(cache->count>0 && cache->recent<(unsigned)cache->count) {\n        struct ucode_info_t *e=&cache->infos[cache->recent];\n        if(r64_ucode_match(e,start,dstart,dsize,usize,type,hle->hle_gfx,hle->hle_aud,code,bytes)) {\n            e->uc_pfunc(hle); return;\n        }\n    }\n    for(unsigned i=0;i<(unsigned)cache->count;i++) {\n        if(i==cache->recent) continue;\n        struct ucode_info_t *e=&cache->infos[i];\n        if(r64_ucode_match(e,start,dstart,dsize,usize,type,hle->hle_gfx,hle->hle_aud,code,bytes)) {\n            cache->recent=i; e->uc_pfunc(hle); return;\n        }\n    }\n    ucode_func_t handler=task_detection(hle);\n    unsigned idx=cache->next;\n    struct ucode_info_t *e=&cache->infos[idx];\n    e->uc_start=start; e->uc_dstart=dstart; e->uc_dsize=dsize;\n    e->uc_size=usize; e->task_type=type;\n    e->gfx_mode=hle->hle_gfx; e->aud_mode=hle->hle_aud;\n    e->code_bytes=bytes; memcpy(e->code,code,bytes); e->uc_pfunc=handler;\n    if(cache->count<CACHED_UCODES_MAX_SIZE) ++cache->count;\n    cache->recent=idx;\n    cache->next=(idx+1U)%CACHED_UCODES_MAX_SIZE;\n    handler(hle);\n}"
+        },
+        {
+          "old": "static unsigned int sum_bytes(const unsigned char *bytes, unsigned int size)\n{\n    unsigned int sum = 0;\n    const unsigned char *const bytes_end = bytes + size;\n\n    while (bytes != bytes_end)\n        sum += *bytes++;\n\n    return sum;\n}",
+          "new": "static unsigned int sum_bytes(const unsigned char *bytes, unsigned int size)\n{\n    unsigned int sum=0;\n#if defined(__SSE2__) && defined(__x86_64__)\n    __m128i acc=_mm_setzero_si128();\n    const __m128i zero=_mm_setzero_si128();\n    while(size>=16) {\n        acc=_mm_add_epi64(acc,_mm_sad_epu8(_mm_loadu_si128((const __m128i*)bytes),zero));\n        size-=16; bytes+=16;\n    }\n    uint64_t sums[2];\n    _mm_storeu_si128((__m128i*)sums,acc);\n    sum=(unsigned)(sums[0]+sums[1]);\n#endif\n    while(size--) sum+=*bytes++;\n    return sum;\n}"
+        }
+      ]
+    },
+    "mupen64plus-rsp-hle/src/alist.c": {
+      "sha256": "8f05b4494b9bbf76771d945a4371de30968cbd5c5f68977ba3250bfc86b21f2e",
+      "changes": [
+        {
+          "old": "    const uint32_t *const alist_end = alist + (*dmem_u32(hle, TASK_DATA_SIZE) >> 2);\n\n    while (alist != alist_end) {",
+          "new": "    uint32_t command_count=*dmem_u32(hle,TASK_DATA_SIZE)>>3;\n    // A command is two words. A malformed trailing word is not a command.\n    while (command_count--) {"
+        }
+      ]
+    }
+  }
+}

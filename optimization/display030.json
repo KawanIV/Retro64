@@ -1,0 +1,76 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "GLideN64/src/GBI.h": {
+      "sha256": "48a74ec2989e4063df49b8c3842cfe879ae3866ebaf8e809f9b4e788f5d7700d",
+      "changes": [
+        {
+          "old": "\tu32 address = 0;\n\tu32 dataAddress = 0;;",
+          "new": "\tu32 address = 0;\n\tu32 dataAddress = 0;\n\tbool r64Snapshot = false;\n\tu8 r64Code[4096] = {};\n\tu8 r64Data[2048] = {};"
+        },
+        {
+          "old": "\tvoid loadMicrocode(u32 uc_start, u32 uc_dstart, u16 uc_dsize);",
+          "new": "\tvoid loadMicrocode(u32 uc_start, u32 uc_dstart, u16 uc_dsize);\n\tbool r64CurrentMatches(u32 uc_start, u32 uc_dstart, u16 uc_dsize) const;"
+        }
+      ]
+    },
+    "GLideN64/src/GBI.cpp": {
+      "sha256": "b21ff3eebb948d761dce558971ce96008451714d7edfc87937778f0b3c00443a",
+      "changes": [
+        {
+          "old": "bool GBIInfo::_makeExistingMicrocodeCurrent(u32 uc_start, u32 uc_dstart, u32 uc_dsize)\n{\n\tauto iter = std::find_if(m_list.begin(), m_list.end(), [=](const MicrocodeInfo& info) {\n\t\treturn info.address == uc_start && info.dataAddress == uc_dstart && info.dataSize == uc_dsize;\n\t});\n\n\tif (iter == m_list.end())\n\t\treturn false;\n\n\t_makeCurrent(&*iter);\n\treturn true;\n}",
+          "new": "static bool r64_ucode_ranges(u32 start,u32 data)\n{\n    start &= 0x1fffffffU; data &= 0x1fffffffU;\n    return !(data&3U) && RDRAMSize>=4095U &&\n           start<=RDRAMSize-4095U && data<=RDRAMSize-2047U;\n}\nstatic bool r64_ucode_equal(const MicrocodeInfo &info,u32 start,u32 data,u32 size)\n{\n    if(info.address!=start || info.dataAddress!=data || info.dataSize!=size)\n        return false;\n    if(!info.r64Snapshot || !r64_ucode_ranges(start,data)) return false;\n    return memcmp(info.r64Code,RDRAM+(start&0x1fffffffU),4096)==0 &&\n           memcmp(info.r64Data,RDRAM+(data&0x1fffffffU),2048)==0;\n}\nbool GBIInfo::r64CurrentMatches(u32 start,u32 data,u16 size) const\n{\n    if(!m_pCurrent) return false;\n    // Unaligned legacy loads cannot be snapshotted directly; keep existing\n    // task-boundary behavior for them, rather than resetting gSP every task.\n    if(!r64_ucode_ranges(start,data))\n        return m_pCurrent->address==start && m_pCurrent->dataAddress==data &&\n               m_pCurrent->dataSize==size;\n    return r64_ucode_equal(*m_pCurrent,start,data,size);\n}\nbool GBIInfo::_makeExistingMicrocodeCurrent(u32 uc_start, u32 uc_dstart, u32 uc_dsize)\n{\n    if(m_pCurrent && r64_ucode_equal(*m_pCurrent,uc_start,uc_dstart,uc_dsize)) {\n        _makeCurrent(m_pCurrent); return true;\n    }\n    auto iter=std::find_if(m_list.begin(),m_list.end(),[=](const MicrocodeInfo &info) {\n        return r64_ucode_equal(info,uc_start,uc_dstart,uc_dsize);\n    });\n    if(iter==m_list.end()) return false;\n    _makeCurrent(&*iter);\n    // list splice keeps MicrocodeInfo pointer valid.\n    m_list.splice(m_list.begin(),m_list,iter);\n    return true;\n}"
+        },
+        {
+          "old": "\tm_list.emplace_front();\n\tMicrocodeInfo & current = m_list.front();",
+          "new": "\t// Bounded metadata cache; never erase the active dispatch record.\n\tif(m_list.size()>=16) {\n\t\tauto victim=std::prev(m_list.end());\n\t\tif(&*victim==m_pCurrent) --victim;\n\t\tm_list.erase(victim);\n\t}\n\tm_list.emplace_front();\n\tMicrocodeInfo & current = m_list.front();"
+        },
+        {
+          "old": "\tcurrent.type = NONE;\n\n\t// See if we can identify it by CRC",
+          "new": "\tcurrent.type = NONE;\n\tif(r64_ucode_ranges(uc_start,uc_dstart)) {\n\t\tmemcpy(current.r64Code,RDRAM+(uc_start&0x1fffffffU),4096);\n\t\tmemcpy(current.r64Data,RDRAM+(uc_dstart&0x1fffffffU),2048);\n\t\tcurrent.r64Snapshot=true;\n\t}\n\n\t// See if we can identify it by CRC"
+        },
+        {
+          "old": "\tchar uc_data[2048];",
+          "new": "\tconst u32 dataPhys=uc_dstart & 0x1fffffffU;\n\tif(RDRAMSize<2051U || (dataPhys & ~3U)>RDRAMSize-2047U-(dataPhys&3U ? 4U : 0U)) {\n\t\tLOG(LOG_ERROR, \"Retro64: microcode data outside RDRAM\");\n\t\treturn;\n\t}\n\tchar uc_data[2048];"
+        },
+        {
+          "old": "size_t name_len = name_end - probe;",
+          "new": "size_t name_len = name_end ? (size_t)(name_end - probe) : (size_t)0x180;"
+        },
+        {
+          "old": "while (uc_data[i+j] > 0x0A) {",
+          "new": "while (i+j<sizeof(uc_data) && j+1<sizeof(uc_str) && uc_data[i+j] > 0x0A) {"
+        },
+        {
+          "old": "char uc_str[256];",
+          "new": "char uc_str[256] = {};"
+        },
+        {
+          "old": "if (m_pCurrent == nullptr || (m_pCurrent->type != _pCurrent->type)) {",
+          "new": "if (m_pCurrent == nullptr || (m_pCurrent->type != _pCurrent->type) ||\n\t\tm_pCurrent->Rej != _pCurrent->Rej || m_pCurrent->fast3DPersp != _pCurrent->fast3DPersp) {"
+        },
+        {
+          "old": "u32 t = 22;\n\t\t\t\t\twhile (!std::isdigit(uc_str[t]) && t++ < j);",
+          "new": "u32 t = 22;\n\t\t\t\t\twhile (t < j && !std::isdigit((unsigned char)uc_str[t])) ++t;\n\t\t\t\t\tif (t >= j) break;"
+        },
+        {
+          "old": "u32 t = 20;\n\t\t\t\t\twhile (!std::isdigit(uc_str[t]) && t++ < j);",
+          "new": "u32 t = 20;\n\t\t\t\t\twhile (t < j && !std::isdigit((unsigned char)uc_str[t])) ++t;\n\t\t\t\t\tif (t >= j) break;"
+        }
+      ]
+    },
+    "GLideN64/src/RSP.cpp": {
+      "sha256": "5b67d118e26635b70d3cf4427edb785f6252ae2489046d2c3dbdac5afb3d6041",
+      "changes": [
+        {
+          "old": "if ((uc_start != RSP.uc_start) || (uc_dstart != RSP.uc_dstart))",
+          "new": "if ((uc_start != RSP.uc_start) || (uc_dstart != RSP.uc_dstart) || !GBI.r64CurrentMatches(uc_start,uc_dstart,(u16)uc_dsize))"
+        },
+        {
+          "old": "RSP.nextCmd = _SHIFTR(*(u32*)&RDRAM[RSP.PC[pci]], 24, 8);",
+          "new": "RSP.nextCmd = (pci < sizeof(RSP.PC)/sizeof(RSP.PC[0]) && RDRAMSize>=3 && RSP.PC[pci]<=RDRAMSize-3) ? _SHIFTR(*(u32*)&RDRAM[RSP.PC[pci]],24,8) : 0;"
+        }
+      ]
+    }
+  }
+}

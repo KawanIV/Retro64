@@ -36,6 +36,8 @@ int main() {
     r64_profile_init();
     for (int i=0;i<5;i++) {
         r64_frame_begin();
+        r64_jit_observe(0x80001000,1);
+        for(int j=0;j<32;j++)r64_jit_observe(0x80001000,0);
         R64_MEASURE(R64_EMU_SLICE, {
             if(nested()!=42) return 2;
             R64_MEASURE(R64_RSP_GFX, r64_event_add(R64_TEXTURE_MISS));
@@ -55,6 +57,8 @@ int main() {
                                                RETRO64_INTERNAL_WARMUP="2"),check=True)
             data=json.loads(output.read_text())
             self.assertEqual(data["measured_runs"],3)
+            self.assertEqual(data["jit_observation"]["lookup_sample_stride"],32)
+            self.assertEqual(data["jit_observation"]["addresses"],[{"pc":0x80001000,"compilations":3,"sampled_lookups":3}])
             result=summarize_internal(output,2,5)
             self.assertEqual(result["internal_emu_slice_calls"],3)
             self.assertEqual(result["internal_texture_update_calls"],3)

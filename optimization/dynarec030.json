@@ -1,0 +1,103 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "#include \"x64/assem_x64.h\"",
+          "new": "#include \"x64/assem_x64.h\"\n#if defined(__SSE2__)\n#include <emmintrin.h>\n#endif"
+        },
+        {
+          "old": "static signed char get_reg(signed char regmap[],int r)\n{\n  int hr;\n  for (hr=0;hr<HOST_REGS;hr++) if(hr!=EXCLUDE_REG&&regmap[hr]==r) return hr;\n  return -1;\n}",
+          "new": "static signed char get_reg(signed char regmap[],int r)\n{\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(__SSE2__) && HOST_REGS == 8\n  if(r < -128 || r > 127) return -1;\n  __m128i map=_mm_loadl_epi64((const __m128i*)regmap);\n  unsigned mask=(unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(map,_mm_set1_epi8((char)r)));\n  mask &= 0xffU & ~(1U<<EXCLUDE_REG);\n  return mask ? (signed char)__builtin_ctz(mask) : -1;\n#else\n  int hr;\n  for (hr=0;hr<HOST_REGS;hr++) if(hr!=EXCLUDE_REG&&regmap[hr]==r) return hr;\n  return -1;\n#endif\n}"
+        },
+        {
+          "old": "static signed char get_reg2(signed char regmap1[],signed char regmap2[],int r)\n{\n  int hr;\n  for (hr=0;hr<HOST_REGS;hr++) if(hr!=EXCLUDE_REG&&regmap1[hr]==r&&regmap2[hr]==r) return hr;\n  return -1;\n}",
+          "new": "static signed char get_reg2(signed char regmap1[],signed char regmap2[],int r)\n{\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(__SSE2__) && HOST_REGS == 8\n  if(r < -128 || r > 127) return -1;\n  __m128i key=_mm_set1_epi8((char)r);\n  __m128i a=_mm_cmpeq_epi8(_mm_loadl_epi64((const __m128i*)regmap1),key);\n  __m128i b=_mm_cmpeq_epi8(_mm_loadl_epi64((const __m128i*)regmap2),key);\n  unsigned mask=(unsigned)_mm_movemask_epi8(_mm_and_si128(a,b));\n  mask &= 0xffU & ~(1U<<EXCLUDE_REG);\n  return mask ? (signed char)__builtin_ctz(mask) : -1;\n#else\n  int hr;\n  for (hr=0;hr<HOST_REGS;hr++) if(hr!=EXCLUDE_REG&&regmap1[hr]==r&&regmap2[hr]==r) return hr;\n  return -1;\n#endif\n}"
+        },
+        {
+          "old": "static void load_consts(signed char pre[],signed char regmap[],int is32,int i)\n{\n  int hr;",
+          "new": "static void load_consts(signed char pre[],signed char regmap[],int is32,int i)\n{\n  if(!regs[i].isconst) return;\n  int hr;"
+        },
+        {
+          "old": "static void load_all_consts(signed char regmap[],int is32,u_int dirty,u_int isconst,int i)\n{\n  int hr;",
+          "new": "static void load_all_consts(signed char regmap[],int is32,u_int dirty,u_int isconst,int i)\n{\n  if(!(dirty&isconst)) return;\n  int hr;"
+        },
+        {
+          "old": "  head=get_clean(r4300,vaddr,~0);\n  if(head!=NULL){\n    ht_bin[1]=ht_bin[0];\n    ht_bin[0]=head;\n    return (void*)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);\n  }\n\n  head=get_dirty(r4300,vaddr,~0);",
+          "new": "  head=get_clean(r4300,vaddr,~0);\n  if(head!=NULL){\n    // Update an existing matching slot instead of evicting another block.\n    if(ht_bin[0] && ht_bin[0]->vaddr==vaddr) ht_bin[0]=head;\n    else if(ht_bin[1] && ht_bin[1]->vaddr==vaddr) ht_bin[1]=head;\n    else { ht_bin[1]=ht_bin[0]; ht_bin[0]=head; }\n    return (void*)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);\n  }\n\n  head=get_dirty(r4300,vaddr,~0);"
+        },
+        {
+          "old": "      int c=(i_regs->wasconst>>rs)&1;\n      if(rs1[i]==0)",
+          "new": "      int c=rs>=0 ? (i_regs->wasconst>>rs)&1 : 0;\n      if(rs1[i]==0)"
+        },
+        {
+          "old": "      int c=(regs[i+1].wasconst>>rs)&1;\n      if(c) {\n        int load=0;",
+          "new": "      int c=rs>=0 ? (regs[i+1].wasconst>>rs)&1 : 0;\n      if(c) {\n        int load=0;"
+        },
+        {
+          "old": "static void load_assemble(int i,struct regstat *i_regs)\n{",
+          "new": "#if NEW_DYNAREC == NEW_DYNAREC_X64 && !defined(INTERPRET_LOAD)\n// Constant aligned KSEG0 LW only. No stores, TLB, MMIO or guest exceptions\n// are removed. A dual-mapped JIT cache must use the original emitter path.\nstatic uintptr_t r64_fast_lw_address(uint32_t guest, size_t ram_size,\n                                      uintptr_t ram, uintptr_t code,\n                                      bool same_mapping)\n{\n  if(!same_mapping || !ram || guest<0x80000000U || (guest&3U) ||\n     guest>=0x80800000U || ram_size<4) return 0;\n  uint32_t off=guest-0x80000000U;\n  if(off>ram_size-4 || ram>UINTPTR_MAX-off || code>UINTPTR_MAX-6) return 0;\n  uintptr_t target=ram+off, end=code+6;\n  if(target>=end ? target-end>INT32_MAX : end-target>UINT64_C(2147483648)) return 0;\n  // Keep existing emitter's pre-instruction RIP range assertion valid.\n  if(target>=code ? target-code>=INT32_MAX : code-target>UINT64_C(2147483648)) return 0;\n  return target;\n}\n#endif\nstatic void load_assemble(int i,struct regstat *i_regs)\n{"
+        },
+        {
+          "old": "  int dummy=(rt1[i]==0)||(tl!=get_reg(i_regs->regmap,rt1[i])); // ignore loads to r0 and unneeded reg\n\n  switch(opcode[i])",
+          "new": "  int dummy=(rt1[i]==0)||(tl!=get_reg(i_regs->regmap,rt1[i])); // ignore loads to r0 and unneeded reg\n\n#if NEW_DYNAREC == NEW_DYNAREC_X64 && !defined(INTERPRET_LOAD)\n  if(c && s>=0 && !using_tlb && !dummy && opcode[i]==0x23) {\n    uint32_t guest=(uint32_t)constmap[i][s]+(uint32_t)offset;\n    uintptr_t direct=r64_fast_lw_address(guest,g_dev.rdram.dram_size,\n                         (uintptr_t)g_dev.rdram.dram,(uintptr_t)out,base_addr==base_addr_rx);\n    if(direct) { emit_readword((intptr_t)direct,tl); return; }\n  }\n#endif\n\n  switch(opcode[i])"
+        },
+        {
+          "old": "    map=do_tlb_r(addr,temp,map,cache,x,c,constmap[i][s]+offset);\n    do_tlb_r_branch(map,c,constmap[i][s]+offset,&jaddr);",
+          "new": "    u_int known_addr=c && s>=0 ? (u_int)constmap[i][s]+(u_int)offset : 0;\n    map=do_tlb_r(addr,temp,map,cache,x,c,known_addr);\n    do_tlb_r_branch(map,c,known_addr,&jaddr);"
+        },
+        {
+          "old": "    map=do_tlb_w(addr,temp,map,cache,x,c,constmap[i][s]+offset);\n    do_tlb_w_branch(map,c,constmap[i][s]+offset,&jaddr);",
+          "new": "    u_int known_addr=c && s>=0 ? (u_int)constmap[i][s]+(u_int)offset : 0;\n    map=do_tlb_w(addr,temp,map,cache,x,c,known_addr);\n    do_tlb_w_branch(map,c,known_addr,&jaddr);"
+        },
+        {
+          "old": "#include <stdint.h>\n#include <stdlib.h>",
+          "new": "#include <stdint.h>\n#include <stdbool.h>\n#include <stdlib.h>"
+        }
+      ]
+    },
+    "mupen64plus-core/src/device/r4300/new_dynarec/x64/assem_x64.c": {
+      "sha256": "e737af639b3d5694a3dd0b247f320b24763609178ea7bf9421adce646f080271",
+      "changes": [
+        {
+          "old": "static void emit_mov64(int rs,int rt)\n{\n  assem_debug(\"mov %%%s,%%%s\",regname[rs],regname[rt]);\n  output_rex(1,0,0,rt>>3); // FIXME\n  output_byte(0x89);\n  output_modrm(3,rt&7,rs);\n}",
+          "new": "static void emit_mov64(int rs,int rt)\n{\n  assem_debug(\"mov %%%s,%%%s\",regname[rs],regname[rt]);\n  assert(rs>=0 && rs<16 && rt>=0 && rt<16);\n  if(rs==rt) return;\n  output_rex(1,rs>>3,0,rt>>3);\n  output_byte(0x89);\n  output_modrm(3,rt&7,rs&7);\n}"
+        },
+        {
+          "old": "static void emit_movimm64(int64_t imm,u_int rt)\n{\n  assem_debug(\"mov $%lld,%%%s\",imm,regname[rt]);\n  assert(rt<16);\n  output_rex(1,0,0,rt>>3);\n  output_byte(0xB8+(rt&7));\n  output_w64(imm);\n}",
+          "new": "static void emit_movimm64(int64_t imm,u_int rt)\n{\n  assem_debug(\"mov $%lld,%%%s\",imm,regname[rt]);\n  assert(rt<16);\n  if(imm>=0 && (uint64_t)imm<=UINT32_MAX) {\n    // A 32-bit MOV clears the high half, without modifying flags.\n    emit_movimm((int)(uint32_t)imm,rt);\n  } else if(imm>=INT32_MIN && imm<=INT32_MAX) {\n    // REX.W C7 /0 sign extends its immediate.\n    output_rex(1,0,0,rt>>3);\n    output_byte(0xC7);\n    output_modrm(3,rt&7,0);\n    output_w32((uint32_t)imm);\n  } else {\n    output_rex(1,0,0,rt>>3);\n    output_byte(0xB8+(rt&7));\n    output_w64(imm);\n  }\n}"
+        },
+        {
+          "old": "static void emit_addimm64(int rs,int imm,int rt)\n{\n  if(rs==rt) {\n    if(imm!=0) {\n      assem_debug(\"add $%d,%%%s\",imm,regname[rt]);\n      if(imm<128&&imm>=-128) {\n        output_rex(1,0,0,rt>>3);\n        output_byte(0x83);\n        output_modrm(3,rt&7,0);\n        output_byte(imm);\n      }\n      else\n      {\n        output_rex(1,0,0,rt>>3);\n        output_byte(0x81);\n        output_modrm(3,rt&7,0);\n        output_w32(imm);\n      }\n    }\n  }\n  else {\n    if(imm!=0) {\n      assem_debug(\"lea %d(%%%s),%%%s\",imm,regname[rs],regname[rt]);\n      output_rex(1,rt>>3,0,rs>>3);\n      output_byte(0x8D);\n      if(imm<128&&imm>=-128) {\n        output_modrm(1,rs&7,rt&7);\n        output_byte(imm);\n      }else{\n        output_modrm(2,rs&7,rt&7);\n        output_w32(imm);\n      }\n    }else{\n      emit_mov(rs,rt);\n    }\n  }\n}",
+          "new": "static void emit_addimm64(int rs,int imm,int rt)\n{\n  if(rs==rt) {\n    if(imm!=0) {\n      assem_debug(\"add $%d,%%%s\",imm,regname[rt]);\n      if(imm<128&&imm>=-128) {\n        output_rex(1,0,0,rt>>3);\n        output_byte(0x83);\n        output_modrm(3,rt&7,0);\n        output_byte(imm);\n      }\n      else\n      {\n        output_rex(1,0,0,rt>>3);\n        output_byte(0x81);\n        output_modrm(3,rt&7,0);\n        output_w32(imm);\n      }\n    }\n  }\n  else {\n    if(imm!=0) {\n      assem_debug(\"lea %d(%%%s),%%%s\",imm,regname[rs],regname[rt]);\n      output_rex(1,rt>>3,0,rs>>3);\n      output_byte(0x8D);\n      if(imm<128&&imm>=-128) {\n        output_modrm(1,rs&7,rt&7);\n        output_byte(imm);\n      }else{\n        output_modrm(2,rs&7,rt&7);\n        output_w32(imm);\n      }\n    }else{\n      emit_mov64(rs,rt);\n    }\n  }\n}"
+        },
+        {
+          "old": "static void emit_cmpimm(int rs,int imm)\n{\n  assem_debug(\"cmp $%d,%%%s\",imm,regname[rs]);\n  if(imm<128&&imm>=-128) {\n    output_byte(0x83);\n    output_modrm(3,rs,7);\n    output_byte(imm);\n  }\n  else\n  {\n    output_byte(0x81);\n    output_modrm(3,rs,7);\n    output_w32(imm);\n  }\n}",
+          "new": "static void emit_cmpimm(int rs,int imm)\n{\n  assem_debug(\"cmp $%d,%%%s\",imm,regname[rs]);\n  if(imm<128&&imm>=-128) {\n    output_byte(0x83);\n    output_modrm(3,rs,7);\n    output_byte(imm);\n  } else if(rs==EAX) {\n    output_byte(0x3D);\n    output_w32(imm);\n  } else {\n    output_byte(0x81);\n    output_modrm(3,rs,7);\n    output_w32(imm);\n  }\n}"
+        },
+        {
+          "old": "static void emit_setl(int rt)\n{\n  assem_debug(\"setl %%%s\",regname[rt]);\n  output_byte(0x0F);\n  output_byte(0x9C);\n  output_modrm(3,rt,2);\n}",
+          "new": "static void emit_r64_setcc(unsigned cc,int rt)\n{\n  assert(rt>=0 && rt<8);\n  // REX selects SPL/BPL/SIL/DIL instead of AH/CH/DH/BH.\n  if(rt>=4) output_rex(0,0,0,0);\n  output_byte(0x0F);\n  output_byte(cc);\n  output_modrm(3,rt,0);\n}\nstatic void emit_setl(int rt)\n{\n  emit_r64_setcc(0x9C,rt);\n}"
+        },
+        {
+          "old": "static void emit_slti32(int rs,int imm,int rt)\n{\n  if(rs!=rt) emit_zeroreg(rt);\n  emit_cmpimm(rs,imm);\n  if(rt<4) {\n    emit_setl(rt);\n    if(rs==rt) emit_movzbl_reg(rt,rt);\n  }\n  else\n  {\n    if(rs==rt) emit_movimm(0,rt);\n    emit_cmovl(&const_one,rt);\n  }\n}",
+          "new": "static void emit_slti32(int rs,int imm,int rt)\n{\n  emit_cmpimm(rs,imm);\n  emit_setl(rt);\n  emit_movzbl_reg(rt,rt);\n}"
+        },
+        {
+          "old": "static void emit_set_if_less32(int rs1, int rs2, int rt)\n{\n  //assem_debug(\"set if less (%%%s,%%%s),%%%s\",regname[rs1],regname[rs2],regname[rt]);\n  if(rs1!=rt&&rs2!=rt) emit_zeroreg(rt);\n  emit_cmp(rs1,rs2);\n  if(rs1==rt||rs2==rt) emit_movimm(0,rt);\n  emit_cmovl(&const_one,rt);\n}",
+          "new": "static void emit_set_if_less32(int rs1, int rs2, int rt)\n{\n  emit_cmp(rs1,rs2);\n  emit_setl(rt);\n  emit_movzbl_reg(rt,rt);\n}"
+        },
+        {
+          "old": "static void emit_set_gz32(int rs, int rt)\n{\n  //assem_debug(\"set_gz32\");\n  emit_cmpimm(rs,1);\n  emit_movimm(1,rt);\n  emit_cmovl(&const_zero,rt);\n}",
+          "new": "static void emit_set_gz32(int rs, int rt)\n{\n  emit_cmpimm(rs,1);\n  emit_r64_setcc(0x9D,rt); // signed >= 1\n  emit_movzbl_reg(rt,rt);\n}"
+        },
+        {
+          "old": "static void emit_set_if_less64_32(int u1, int l1, int u2, int l2, int rt)\n{\n  //assem_debug(\"set if less64 (%%%s,%%%s,%%%s,%%%s),%%%s\",regname[u1],regname[l1],regname[u2],regname[l2],regname[rt]);\n  assert(u1!=rt);\n  assert(u2!=rt);\n  emit_cmp(l1,l2);\n  emit_mov(u1,rt);\n  emit_sbb(u2,rt);\n  emit_movimm(0,rt);\n  emit_cmovl(&const_one,rt);\n}",
+          "new": "static void emit_set_if_less64_32(int u1, int l1, int u2, int l2, int rt)\n{\n  assert(u1!=rt);\n  assert(u2!=rt);\n  emit_cmp(l1,l2);\n  emit_mov(u1,rt);\n  emit_sbb(u2,rt);\n  emit_setl(rt);\n  emit_movzbl_reg(rt,rt);\n}"
+        }
+      ]
+    }
+  }
+}

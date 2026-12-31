@@ -18,6 +18,27 @@ static atomic_uint_fast64_t events[R64_EVENT_COUNT];
 static atomic_bool active;
 static uint64_t total_frames, included_frames, warmup;
 static const char *output;
+// JIT observation is on the emulator CPU thread. Not a native basic-block
+// execution counter: linked native jumps need not pass through get_addr_ht.
+#define R64_HOT_SLOTS 4096U
+struct r64_hot {uint32_t pc; uint64_t sampled_lookups, compilations; unsigned used;};
+static struct r64_hot hot[R64_HOT_SLOTS];
+static uint64_t hot_dropped, hot_seq;
+void r64_jit_observe(uint32_t pc,unsigned compile) {
+    if(!atomic_load_explicit(&active,memory_order_relaxed)) return;
+    if(!compile && (++hot_seq & 31U)) return;
+    unsigned idx=(pc^(pc>>12)^(pc>>20))*UINT32_C(2654435761);
+    idx=(idx>>20)&(R64_HOT_SLOTS-1U);
+    for(unsigned i=0;i<4;i++) {
+        struct r64_hot *e=&hot[(idx+i)&(R64_HOT_SLOTS-1U)];
+        if(!e->used){e->pc=pc;e->used=1;}
+        if(e->pc==pc) {
+            if(compile) ++e->compilations; else ++e->sampled_lookups;
+            return;
+        }
+    }
+    ++hot_dropped;
+}
 static const char *const stage_names[] = {
     "emu_slice", "jit_compile", "rsp_graphics", "rsp_audio", "rsp_other",
     "gl_display_list", "gl_rdp_list", "gl_vi", "texture_update",
@@ -33,6 +54,7 @@ void r64_profile_init(void) {
     output = getenv("RETRO64_INTERNAL_PROFILE_OUT");
     if (output && (!*output || output[0]!='/')) output = NULL;
     total_frames = included_frames = warmup = 0;
+    memset(hot,0,sizeof hot); hot_dropped=hot_seq=0;
     const char *w = getenv("RETRO64_INTERNAL_WARMUP");
     if (w && *w >= '0' && *w <= '9') {
         char *end;
@@ -102,7 +124,14 @@ void r64_profile_finish(void) {
     for (unsigned i=0;i<R64_EVENT_COUNT;i++)
         fprintf(f,"    \"%s\":%" PRIuFAST64 "%s\n",event_names[i],
                 atomic_load(&events[i]),i+1<R64_EVENT_COUNT?",":"");
-    fputs("  }\n}\n",f);
+    fprintf(f,"  },\n  \"jit_observation\":{\"lookup_sample_stride\":32,\"dropped\":%" PRIu64 ",\"addresses\":[",hot_dropped);
+    unsigned first=1;
+    for(unsigned i=0;i<R64_HOT_SLOTS;i++) if(hot[i].used) {
+        fprintf(f,"%s{\"pc\":%" PRIu32 ",\"sampled_lookups\":%" PRIu64 ",\"compilations\":%" PRIu64 "}",
+                first?"":",",hot[i].pc,hot[i].sampled_lookups,hot[i].compilations);
+        first=0;
+    }
+    fputs("]}\n}\n",f);
     if (fclose(f)) fprintf(stderr,"Retro64 internal profile: write failed\n");
     output = NULL;
 }

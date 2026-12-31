@@ -1,10 +1,13 @@
-feat(retro64): otimiza RSP HLE, JIT e CRC gráfico na versão 0.2.0
+feat(retro64): aprimora dynarec VR4300 e microcódigos RSP na versão 0.3.0
 
-- Vetoriza áudio de ponto fixo com SSE2 e AVX2 detectado em execução
-- Reduz cópias e operações byte a byte na DMEM de áudio
-- Reutiliza nós liberados de mapeamento do recompilador MIPS
-- Acelera CRC32 estrito sem alterar algoritmos de chaves de texturas
-- Mantém otimizações gráficas 0.1.4 e isola candidatos históricos
-- Adiciona build LTO experimental e utilitário de análise em Rust
-- Simplifica benchmark para Next contra Retro64 atual e preserva histórico
-- Amplia testes diferenciais, validação de patches e documentação da arquitetura
+- Vetoriza buscas de registradores e evita passes vazios de constantes
+- Compacta imediatos x86-64 e materializa comparações com SETcc/MOVZX
+- Especializa LW constante e alinhado com guardas RDRAM/RIP
+- Evita duplicatas no cache de blocos e corrige cálculos com registrador ausente
+- Reestrutura cache HLE com capacidade limitada e identidade de conteúdo
+- Acelera checksum de microcódigo e roteamento vetorial CXD4 com SSE2
+- Valida microcódigos gráficos por conteúdo e limita cache GLideN64
+- Protege parser de identificação e leitura antecipada de comando
+- Adiciona perfil diagnóstico de endereços JIT e treinamento GCC PGO nativo
+- Preserva histórico de 105 execuções e comparação Next versus candidato
+- Amplia testes diferenciais e execução de código x86-64 gerado

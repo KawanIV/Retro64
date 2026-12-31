@@ -1,0 +1,18 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-rsp-cxd4/su.c": {
+      "sha256": "182f9a3da9acf8e59603c0f13054c161d96cd666d2121924661684f02b003840",
+      "changes": [
+        {
+          "old": "        shuffle_temporary[0] = VR[vt][0 + op - 0x12];\n        shuffle_temporary[2] = VR[vt][2 + op - 0x12];\n        shuffle_temporary[4] = VR[vt][4 + op - 0x12];\n        shuffle_temporary[6] = VR[vt][6 + op - 0x12];\n        target = *(v16 *)(&shuffle_temporary[0]);\n        target = _mm_shufflehi_epi16(target, _MM_SHUFFLE(2, 2, 0, 0));\n        target = _mm_shufflelo_epi16(target, _MM_SHUFFLE(2, 2, 0, 0));",
+          "new": "        target = *(v16 *)VR[vt];\n        if(op==0x12) {\n            target = _mm_shufflehi_epi16(target, _MM_SHUFFLE(2, 2, 0, 0));\n            target = _mm_shufflelo_epi16(target, _MM_SHUFFLE(2, 2, 0, 0));\n        } else {\n            target = _mm_shufflehi_epi16(target, _MM_SHUFFLE(3, 3, 1, 1));\n            target = _mm_shufflelo_epi16(target, _MM_SHUFFLE(3, 3, 1, 1));\n        }"
+        },
+        {
+          "old": "        target = _mm_setzero_si128();\n        target = _mm_insert_epi16(target, VR[vt][0 + op - 0x14], 0);\n        target = _mm_insert_epi16(target, VR[vt][4 + op - 0x14], 4);\n        target = _mm_shufflehi_epi16(target, _MM_SHUFFLE(0, 0, 0, 0));\n        target = _mm_shufflelo_epi16(target, _MM_SHUFFLE(0, 0, 0, 0));",
+          "new": "        target = *(v16 *)VR[vt];\n        switch (op - 0x14) {\n        case 0:\n            target = _mm_shufflehi_epi16(target, 0x00);\n            target = _mm_shufflelo_epi16(target, 0x00); break;\n        case 1:\n            target = _mm_shufflehi_epi16(target, 0x55);\n            target = _mm_shufflelo_epi16(target, 0x55); break;\n        case 2:\n            target = _mm_shufflehi_epi16(target, 0xaa);\n            target = _mm_shufflelo_epi16(target, 0xaa); break;\n        default:\n            target = _mm_shufflehi_epi16(target, 0xff);\n            target = _mm_shufflelo_epi16(target, 0xff); break;\n        }"
+        }
+      ]
+    }
+  }
+}

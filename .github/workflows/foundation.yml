@@ -1,11 +1,11 @@
-name: Retro64 foundation
+name: Retro64 CI
 on:
   push:
   pull_request:
   workflow_dispatch:
     inputs:
       build_upstreams:
-        description: Build both upstream baselines (network required)
+        description: Build Next and Retro64 current candidate (network required)
         type: boolean
         default: false
 permissions:

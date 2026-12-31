@@ -2,7 +2,7 @@
 param(
     [ValidateRange(1,128)][int]$Jobs = 2,
     [switch]$Offline,
-    [ValidateSet("all","next","parallel","profiler","instrumented","optimized","optimized-instrumented","comparison","reference-014","geometry","shader","isolation","diagnostics","reference-014-instrumented","reference-015","audio020","jit020","graphics020","optimized-lto","legacy-isolation")][string]$Target = "comparison"
+    [ValidateSet("all","next","parallel","profiler","instrumented","optimized","optimized-instrumented","comparison","reference-014","geometry","shader","isolation","diagnostics","reference-014-instrumented","reference-015","audio020","jit020","graphics020","optimized-lto","legacy-isolation","reference-020","dynarec030","microcode030","rspvec030","display030")][string]$Target = "comparison"
 )
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot

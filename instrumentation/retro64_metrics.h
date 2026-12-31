@@ -21,6 +21,7 @@ void r64_frame_end(void);
 r64_scope r64_scope_begin(unsigned stage);
 void r64_scope_end(r64_scope *scope);
 void r64_event_add(unsigned event);
+void r64_jit_observe(uint32_t pc, unsigned compile);
 #ifdef __cplusplus
 }
 #endif

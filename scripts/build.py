@@ -13,7 +13,7 @@ import sys
 import tempfile
 from instrument import apply_to, MANIFEST as INSTRUMENTATION_MANIFEST
 from optimize import (apply_to as apply_optimization, MANIFEST as OPTIMIZATION_MANIFEST,
-                      GEOMETRY_MANIFEST, SHADER_MANIFEST, NEW_MANIFESTS, apply_many)
+                      GEOMETRY_MANIFEST, SHADER_MANIFEST, NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, apply_many)
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -196,10 +196,12 @@ VARIANTS = {
     "geometry": ("geometry", "retro64_geometry_libretro.so", True, True, False, False),
     "shader": ("shader", "retro64_shader_libretro.so", True, False, True, False),
     "reference-015": ("reference-015", "retro64_015_libretro.so", True, True, True, False),
+    "reference-020": ("reference-020", "retro64_020_libretro.so", True, False, False, False),
     "optimized": ("retro64", "retro64_libretro.so", True, False, False, False),
     "audio020": ("audio020", "retro64_audio020_libretro.so", True, False, False, False),
     "jit020": ("jit020", "retro64_jit020_libretro.so", True, False, False, False),
     "graphics020": ("graphics020", "retro64_graphics020_libretro.so", True, False, False, False),
+    **{k + "030": (k + "030", "retro64_" + k + "030_libretro.so", True, False, False, False) for k in ADVANCED_GROUPS},
     "optimized-lto": ("optimized-lto", "retro64_lto_libretro.so", True, False, False, False),
     "instrumented": ("instrumented", "retro64_instrumented_libretro.so", False, False, False, True),
     "reference-014-instrumented": ("reference-014-instrumented", "retro64_014_instrumented_libretro.so", True, False, False, True),
@@ -208,7 +210,9 @@ VARIANTS = {
 
 
 NEW_GROUPS = {v: tuple(NEW_MANIFESTS) for v in ("optimized", "optimized-instrumented", "optimized-lto")}
-NEW_GROUPS.update({k + "020": (k,) for k in NEW_MANIFESTS})
+NEW_GROUPS.update({k + "020": (k,) for k in BASE_GROUPS})
+NEW_GROUPS["reference-020"] = BASE_GROUPS
+NEW_GROUPS.update({k + "030": BASE_GROUPS + (k,) for k in ADVANCED_GROUPS})
 
 
 def build_variant(jobs, lock, offline, variant):
@@ -245,7 +249,7 @@ def build_variant(jobs, lock, offline, variant):
         shutil.copy2(binary, dest)
         return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
                 "binary": dest.name, "variant": variant,
-                "retro64_version": "0.2.0" if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
+                "retro64_version": ("0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
                 **{k + "_patch_sha256": sha256(v) if k in NEW_GROUPS.get(variant, ()) else None for k,v in NEW_MANIFESTS.items()},
                 "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if opt else None,
                 "geometry_patch_sha256": sha256(GEOMETRY_MANIFEST) if geo else None,
@@ -281,7 +285,7 @@ def main():
     targets = {
         "all": ["optimized"],
         "comparison": ["optimized"],
-        "isolation": ["reference-014", "audio020", "jit020", "graphics020", "optimized"],
+        "isolation": ["reference-020", *[k+"030" for k in ADVANCED_GROUPS], "optimized"],
         "legacy-isolation": ["reference-014", "geometry", "shader", "reference-015"],
         "diagnostics": ["instrumented", "optimized-instrumented"],
     }.get(a.target, [a.target] if a.target in VARIANTS else [])
