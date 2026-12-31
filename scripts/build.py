@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from instrument import apply_to, MANIFEST as INSTRUMENTATION_MANIFEST
+from optimize import apply_to as apply_optimization, MANIFEST as OPTIMIZATION_MANIFEST
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -183,44 +184,51 @@ def build_core(name, jobs, lock, offline):
     binary = compile_core(path, spec, opts, jobs, name)
     baseline = DIST / spec["binary"]
     shutil.copy2(binary, baseline)
-    if name == "next":
-        # Deliberately identical at this stage. No claims of a speedup or new identity.
-        shutil.copy2(baseline, DIST / "retro64_libretro.so")
     return {"sha256": sha256(baseline), "commit": lock[name]["commit"],
             "make_args": opts, "binary": baseline.name}
 
 
-def build_instrumented(jobs, lock, offline):
+def build_variant(jobs, lock, offline, optimized=False, instrumented=False):
     spec = SOURCES["next"]
     source = source_for("next", lock, offline)
     commit = lock["next"]["commit"]
-    patch = json.loads(INSTRUMENTATION_MANIFEST.read_text())
-    if commit != patch["commit"]:
-        raise RuntimeError("Instrumented build requires the exact baseline revision: "
-                           + patch["commit"])
+    patches = ([OPTIMIZATION_MANIFEST] if optimized else []) + ([INSTRUMENTATION_MANIFEST] if instrumented else [])
+    for manifest in patches:
+        patch = json.loads(manifest.read_text())
+        if commit != patch["commit"]:
+            raise RuntimeError("Variant requires the exact baseline revision: " + patch["commit"])
+    variant = "optimized-instrumented" if optimized and instrumented else ("optimized" if optimized else "instrumented")
+    output = {"optimized": "retro64_libretro.so",
+              "instrumented": "retro64_instrumented_libretro.so",
+              "optimized-instrumented": "retro64_optimized_instrumented_libretro.so"}[variant]
     if lock["next"]["submodules"]:
-        raise RuntimeError("Instrumented export expects no initialized required submodules.")
-    with tempfile.TemporaryDirectory(prefix="retro64-instrumented-", dir=UPSTREAM) as tmp:
+        raise RuntimeError("Variant export expects no initialized required submodules.")
+    with tempfile.TemporaryDirectory(prefix="retro64-" + variant + "-", dir=UPSTREAM) as tmp:
         tmp = Path(tmp)
         tree = tmp / "source"
         tree.mkdir()
         archive = tmp / "source.tar"
         run(["git", "archive", "--format=tar", "-o", str(archive), commit], cwd=source)
         run(["tar", "-xf", str(archive), "-C", str(tree)])
-        apply_to(tree, commit)
+        if optimized:
+            apply_optimization(tree, commit)
+        if instrumented:
+            apply_to(tree, commit)
         opts = ["platform=unix", *spec["flags"], "GIT_VERSION=" + commit[:7]]
-        binary = compile_core(tree, spec, opts, jobs, "instrumented")
-        dest = DIST / "retro64_instrumented_libretro.so"
+        binary = compile_core(tree, spec, opts, jobs, variant)
+        dest = DIST / output
         shutil.copy2(binary, dest)
         return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
-                "binary": dest.name, "patch_sha256": sha256(INSTRUMENTATION_MANIFEST)}
+                "binary": dest.name, "variant": variant,
+                "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if optimized else None,
+                "instrumentation_patch_sha256": sha256(INSTRUMENTATION_MANIFEST) if instrumented else None}
 
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--jobs", type=int, default=2)
-    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "instrumented"], default="all")
+    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "instrumented", "optimized", "optimized-instrumented", "comparison"], default="all")
     p.add_argument("--offline", action="store_true")
     a = p.parse_args()
     if not 1 <= a.jobs <= 128:
@@ -236,15 +244,20 @@ def main():
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     manifest["profiler_sha256"] = sha256(DIST / "retro64_profiler_libretro.so")
     manifest["compiler"] = run(["gcc", "--version"], capture=True).splitlines()[0]
-    names = ["next", "parallel"] if a.target == "all" else ([] if a.target in {"profiler", "instrumented"} else [a.target])
+    names = ["next", "parallel"] if a.target == "all" else (["next"] if a.target == "comparison" else ([] if a.target in {"profiler", "instrumented", "optimized", "optimized-instrumented"} else [a.target]))
     for name in names:
         manifest[name] = build_core(name, a.jobs, lock, a.offline)
-        if name == "next":
-            manifest["retro64"] = {"sha256": sha256(DIST / "retro64_libretro.so"),
-                                  "identical_to": manifest[name]["binary"]}
+        manifest[name]["compiler"] = manifest["compiler"]
         write_json(manifest_path, manifest)
-    if a.target in {"all", "instrumented"}:
-        manifest["instrumented"] = build_instrumented(a.jobs, lock, a.offline)
+    for target, key, opt, ins in [
+        ("optimized", "retro64", True, False),
+        ("instrumented", "instrumented", False, True),
+        ("optimized-instrumented", "optimized-instrumented", True, True),
+    ]:
+        if a.target in {"all", target} or (a.target == "comparison" and target == "optimized"):
+            manifest[key] = build_variant(a.jobs, lock, a.offline, optimized=opt, instrumented=ins)
+            manifest[key]["compiler"] = manifest["compiler"]
+            write_json(manifest_path, manifest)
     write_json(manifest_path, manifest)
     print("Build complete:", DIST)
 

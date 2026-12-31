@@ -1,4 +1,13 @@
 # Changelog
+## 0.1.4 — Primeiras otimizações gráficas — 2026-12-31
+- GLideN64: acesso direto aos oito estados GL conhecidos, com fallback para outros estados.
+- GLideN64: fast path inline de atributos de vértice; preserva atualização quando muda.
+- GLideN64: reutiliza o registro de parâmetros de textura, sem mudar binds e filtros.
+- Mantém referências originais; adiciona candidato normal e variante instrumentada otimizada.
+- Comparação A/B com mesmos perfis, verificação de hashes e manifesto anexado aos logs.
+- 13 testes automatizados aprovados, incluindo equivalência de chamadas GL simuladas.
+- Desempenho e fidelidade do núcleo completo pendentes de validação em hardware real.
+
 ## 0.1.3 — Instrumentação interna — 2026-12-31
 - Fixa as revisões usadas nos benchmarks 0.1.2.
 - Adiciona variante diagnóstica com medição JIT, RSP, GLideN64, VI, texturas e readback.

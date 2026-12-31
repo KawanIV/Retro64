@@ -1,28 +1,38 @@
-# Retro64 0.1.3 — Instrumentação interna experimental
+# Retro64 0.1.4 — Primeiras otimizações gráficas experimentais
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.1.3
+## Atualização 0.1.4
 
-A compilação e os benchmarks foram validados no Ubuntu do idealizador na
-0.1.2. A 0.1.3 fixa a revisão exata dos dois emuladores, mantém a correção dos
-submódulos opcionais e introduz um núcleo separado, instrumentado internamente.
-O núcleo normal continua idêntico ao baseline. Ainda não há otimizações de
-emulação; medir e validar os gargalos é o objetivo desta versão.
+Primeiras alterações reais em C++ do GLideN64: consulta direta de estados GL
+frequentes, fast path inline de atributos de vértices e reutilização do registro
+de parâmetros de textura. O código base Mupen64Plus-Next continua intacto.
+O núcleo candidato agora é compilado com patches próprios, sem instrumentação
+por padrão. Não há mudança de resolução, precisão, microcódigos ou frameskip.
 
-Para atualizar a pasta existente: extraia este ZIP sobre ela, sem apagar
-upstream/, dist/ e results/. Execute:
+Extraia o ZIP na pasta ~/Projetos (o pacote contém a pasta Retro64),
+mesclando com a pasta Retro64 existente sem apagar upstream/, dist/,
+results/ nem sua pasta .git. No Ubuntu com Docker e fontes já instalados:
 
 ```bash
-bash build.sh --target instrumented --jobs 4
+bash build.sh --target comparison --jobs 4 --offline
 ```
 
-Consulte [o procedimento completo e as métricas da 0.1.3](docs/INSTRUMENTACAO_0.1.3.md).
+Se já compilou o baseline Next no mesmo ambiente, pode usar apenas
+`bash build.sh --target optimized --jobs 4 --offline` para economizar tempo.
+Se a imagem ou os fontes estiverem ausentes, retire `--offline` (precisa de rede).
+Para a comparação A/B:
 
-A compilação completa inicial ainda requer GitHub e internet. Os fontes
-upstream e jogos não são distribuídos no ZIP, somente patches e infraestrutura.
+```bash
+python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases next-internal-reference retro64-optimized --mode throughput --frames 18000 --warmup 1800 --repeat 5 --timeout 300
+```
+
+Veja [o procedimento detalhado da 0.1.4](docs/OTIMIZACAO_0.1.4.md).
+A [instrumentação 0.1.3](docs/INSTRUMENTACAO_0.1.3.md) segue disponível;
+o documento descreve o comportamento histórico daquela versão.
+O pacote não contém ROMs, binários ou árvores de código upstream completas.
 
 ## 1. Compilar no Windows com Docker Desktop
 
@@ -72,9 +82,10 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato inicial, idêntico à baseline Next |
+| retro64_libretro.so | candidato otimizado 0.1.4 (sem instrumentação interna) |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
-| retro64_instrumented_libretro.so | variante diagnóstica 0.1.3 |
+| retro64_instrumented_libretro.so | referência diagnóstica sem otimizações |
+| retro64_optimized_instrumented_libretro.so | variante diagnóstica com otimizações |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 
@@ -119,9 +130,9 @@ python3 scripts/benchmark.py "/caminho/jogo.z64" --mode throughput
 Esse modo solicita menor limitação externa, mas frontend, compositor e driver
 podem continuar limitando a velocidade. Não use como configuração normal de jogo.
 
-Para testar somente Next contra Retro64 (iguais nesta versão):
+Para testar somente Next contra Retro64 com opções gráficas idênticas:
 ```bash
-python3 scripts/benchmark.py "/caminho/jogo.z64" --cases next retro64
+python3 scripts/benchmark.py "/caminho/jogo.z64" --cases next-internal-reference retro64-optimized
 ```
 
 Se o driver de vídeo padrão "gl" não funcionar, tente `--video-driver glcore`
@@ -157,9 +168,9 @@ artificiais **não são benchmarks de Nintendo 64**.
 
 ## 4. Próximo trabalho
 
-Após compilar e coletar as medições no hardware alvo, validar o perfilador com
-emuladores reais, aprender quais renderizadores são mais eficazes por jogo,
-instrumentar JIT/RSP/RDP dentro do código-fonte e iniciar otimizações mensuráveis.
+Após compilar, comparar o candidato com a referência sem instrumentação e
+validar gráficos, áudio, saves e estabilidade no hardware alvo. Só incorporar
+as mudanças ao RetroLinux se a comparação mostrar benefícios sem regressões.
 Não substituir nenhum núcleo existente do RetroLinux sem validação.
 
 Veja docs/ARQUITETURA.md e docs/BENCHMARK.md.

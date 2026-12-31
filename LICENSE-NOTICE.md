@@ -3,7 +3,9 @@
 O código original de infraestrutura do Retro64 neste pacote segue GPL-2.0-or-later.
 A licença integral está em COPYING. Kawan Machado é o idealizador do projeto.
 
-Os emuladores externos não são incluídos neste ZIP. O script de compilação busca:
+As árvores completas dos emuladores externos não são incluídas neste ZIP.
+Os patches contêm trechos do GLideN64/Mupen64Plus-Next e preservam as
+respectivas licenças e atribuições dos autores upstream. O script de compilação busca:
 - Mupen64Plus-Next: https://github.com/libretro/mupen64plus-libretro-nx
 - ParaLLEl-N64: https://github.com/libretro/parallel-n64
 

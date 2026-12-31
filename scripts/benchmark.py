@@ -24,6 +24,8 @@ CASES = {
     "next": ("mupen64plus_next_libretro.so", "next.opt"),
     "retro64": ("retro64_libretro.so", "next.opt"),
     "next-internal-reference": ("mupen64plus_next_libretro.so", "next-internal.opt"),
+    "retro64-optimized": ("retro64_libretro.so", "next-internal.opt"),
+    "retro64-optimized-instrumented": ("retro64_optimized_instrumented_libretro.so", "next-internal.opt"),
     "retro64-instrumented": ("retro64_instrumented_libretro.so", "next-internal.opt"),
     "parallel-glide64": ("parallel_n64_libretro.so", "parallel-glide64.opt"),
     "parallel-rice": ("parallel_n64_libretro.so", "parallel-rice.opt"),
@@ -33,6 +35,44 @@ CASES = {
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verify_optimized_build(dist, labels):
+    """Reject a stale 0.1.3 alias or a candidate compiled from different patches."""
+    variants = {"retro64": ("retro64", "optimized"),
+                "retro64-optimized": ("retro64", "optimized"),
+                "retro64-optimized-instrumented": ("optimized-instrumented", "optimized-instrumented")}
+    selected = [label for label in labels if label in variants]
+    if not selected:
+        return None
+    manifest = json.loads((dist / "build-manifest.json").read_text())
+    lock = json.loads((ROOT / "sources.lock.json").read_text())
+    commit = lock["next"]["commit"]
+    patch_hash = digest(ROOT / "optimization" / "edits.json")
+    instrumentation_hash = digest(ROOT / "instrumentation" / "edits.json")
+    for label in selected:
+        key, variant = variants[label]
+        item = manifest.get(key, {})
+        if (item.get("variant") != variant or item.get("commit") != commit or
+                item.get("optimization_patch_sha256") != patch_hash or
+                item.get("sha256") != digest(dist / CASES[label][0]) or
+                (variant.endswith("instrumented") and
+                 item.get("instrumentation_patch_sha256") != instrumentation_hash)):
+            raise ValueError(f"{label}: stale or unverified 0.1.4 build; rebuild the candidate.")
+    for label, key in [("next", "next"), ("next-internal-reference", "next"),
+                       ("retro64-instrumented", "instrumented")]:
+        if label in labels:
+            item = manifest.get(key, {})
+            if (item.get("commit") != commit or
+                    item.get("sha256") != digest(dist / CASES[label][0])):
+                raise ValueError(f"{label}: baseline commit/hash mismatch; rebuild reference.")
+            for candidate in selected:
+                candidate_item = manifest[variants[candidate][0]]
+                if item.get("compiler") and candidate_item.get("compiler") and item["compiler"] != candidate_item["compiler"]:
+                    raise ValueError("Reference and candidate use different recorded compilers; rebuild comparison.")
+            if key == "instrumented" and item.get("instrumentation_patch_sha256", item.get("patch_sha256")) != instrumentation_hash:
+                raise ValueError("Instrumented reference patch mismatch.")
+    return manifest
 
 
 def percentile(values, p):
@@ -194,7 +234,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                    XDG_DATA_HOME=str(private / "data"))
         env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
         env.pop("RETRO64_INTERNAL_WARMUP", None)
-        if label == "retro64-instrumented":
+        if label in {"retro64-instrumented", "retro64-optimized-instrumented"}:
             env["RETRO64_INTERNAL_PROFILE_OUT"] = str(folder / "internal.json")
             env["RETRO64_INTERNAL_WARMUP"] = str(a.warmup)
         cmd = [retroarch, "--verbose", "--config", str(private / "retroarch.cfg"),
@@ -230,7 +270,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         if p.returncode == 0 and "error" not in result:
             try:
                 result.update(summarize_trace(trace, a.warmup, a.frames))
-                if label == "retro64-instrumented":
+                if label in {"retro64-instrumented", "retro64-optimized-instrumented"}:
                     result.update(summarize_internal(folder / "internal.json", a.warmup, a.frames))
                 result["status"] = "measured_pending_visual_validation"
             except (OSError, ValueError, KeyError) as e:
@@ -278,6 +318,10 @@ def main():
     for path in [proxy, *(core for _, core, _ in case_paths)]:
         if not path.is_file():
             p.error(f"Missing core: {path}")
+    try:
+        build_manifest = verify_optimized_build(a.dist, a.cases)
+    except (OSError, ValueError) as exc:
+        p.error(str(exc))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = (a.out or ROOT / "results" / stamp).resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -286,6 +330,8 @@ def main():
                 "retroarch_version": version.stdout + version.stderr, "proxy_sha256": digest(proxy),
                 "hardware": collect(), "mode": a.mode,
                 "warning": "Boot/attract sequence without scripted input. Requested options may differ from effective settings."}
+    if build_manifest is not None:
+        (output / "build-manifest.json").write_text(json.dumps(build_manifest, indent=2) + "\n")
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     results = []
     for repeat in range(1, a.repeat + 1):

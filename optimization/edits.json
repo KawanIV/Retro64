@@ -1,0 +1,52 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "GLideN64/src/Graphics/OpenGLContext/opengl_CachedFunctions.h": {
+      "sha256": "1d63b9fd6e41f4131298bea7f93b1530570c8470a084cd69c8e72b8af00b579b",
+      "changes": [
+        {
+          "old": "\t\tvoid enableVertexAttribArray(u32 _index, bool _enable);",
+          "new": "\t\t// Keep the common unchanged-state path inline; only call GL on a change.\n\t\tvoid enableVertexAttribArray(u32 _index, bool _enable)\n\t\t{\n\t\t\tconst graphics::Parameter value(u32(_enable ? 1U : 0U));\n\t\t\tif (m_attribs[_index] == value)\n\t\t\t\treturn;\n\t\t\tm_attribs[_index] = value;\n\t\t\t_setVertexAttribArray(_index, _enable);\n\t\t}"
+        },
+        {
+          "old": "\t\tstd::array<graphics::Parameter, MaxAttribIndex> m_attribs;",
+          "new": "\t\tvoid _setVertexAttribArray(u32 _index, bool _enable);\n\t\tstd::array<graphics::Parameter, MaxAttribIndex> m_attribs;"
+        },
+        {
+          "old": "\t\tEnableParameters m_enables;",
+          "new": "\t\t// The eight GL capabilities used by GLideN64 have stable, direct slots.\n\t\t// Keep the original map only for other parameters.\n\t\tstd::array<CachedEnable, 8> m_standardEnables;\n\t\tEnableParameters m_enables;"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_CachedFunctions.cpp": {
+      "sha256": "adea52ce456d9cd9f878124edd2d0bc1df03d1f48eba08a1c66ca9d96b8d0591",
+      "changes": [
+        {
+          "old": "void CachedVertexAttribArray::enableVertexAttribArray(u32 _index, bool _enable)\n{\n\tif (m_attribs[_index] == Parameter(u32(_enable)))\n\t\treturn;\n\tm_attribs[_index] = Parameter(u32(_enable));\n\n",
+          "new": "void CachedVertexAttribArray::_setVertexAttribArray(u32 _index, bool _enable)\n{\n"
+        },
+        {
+          "old": "CachedFunctions::CachedFunctions(const GLInfo & _glinfo)\n{\n\tif (_glinfo.isGLESX) {\n\t\t// Disable parameters, not avalible for GLESX\n\t\tm_enables.emplace(GL_DEPTH_CLAMP, Parameter());\n\t}\n}",
+          "new": "CachedFunctions::CachedFunctions(const GLInfo & _glinfo)\n: m_standardEnables{{\n\tCachedEnable(Parameter(GL_BLEND)),\n\tCachedEnable(Parameter(GL_CULL_FACE)),\n\tCachedEnable(Parameter(GL_DEPTH_TEST)),\n\tCachedEnable(_glinfo.isGLESX ? Parameter() : Parameter(GL_DEPTH_CLAMP)),\n\tCachedEnable(Parameter(GL_CLIP_DISTANCE0)),\n\tCachedEnable(Parameter(GL_DITHER)),\n\tCachedEnable(Parameter(GL_POLYGON_OFFSET_FILL)),\n\tCachedEnable(Parameter(GL_SCISSOR_TEST))\n}}\n{\n}"
+        },
+        {
+          "old": "\tfor (auto it : m_enables)\n\t\tit.second.reset();",
+          "new": "\tfor (auto & state : m_standardEnables)\n\t\tstate.reset();\n\tfor (auto & it : m_enables)\n\t\tit.second.reset();"
+        },
+        {
+          "old": "\tconst u32 key(_parameter);\n\tauto it = m_enables.find(key);",
+          "new": "\tconst u32 key(_parameter);\n\t// No hashing or node allocation for the normal renderer state path.\n\tswitch (key) {\n\tcase GL_BLEND: return &m_standardEnables[0];\n\tcase GL_CULL_FACE: return &m_standardEnables[1];\n\tcase GL_DEPTH_TEST: return &m_standardEnables[2];\n\tcase GL_DEPTH_CLAMP: return &m_standardEnables[3];\n\tcase GL_CLIP_DISTANCE0: return &m_standardEnables[4];\n\tcase GL_DITHER: return &m_standardEnables[5];\n\tcase GL_POLYGON_OFFSET_FILL: return &m_standardEnables[6];\n\tcase GL_SCISSOR_TEST: return &m_standardEnables[7];\n\tdefault: break;\n\t}\n\tauto it = m_enables.find(key);"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_TextureManipulationObjectFactory.cpp": {
+      "sha256": "04691f9231c0e23bc5090602d6142d2187d9ccf3bb1cf27a54f8ce6febe9dd70",
+      "changes": [
+        {
+          "old": "\t\tvoid setTextureParameters(const graphics::Context::TexParameters & _parameters) override\n\t\t{\n\t\t\tTextureParams::const_iterator iter = m_texparams->find(u32(_parameters.handle));\n\t\t\tm_bind->bind(_parameters.textureUnitIndex, _parameters.target, _parameters.handle);\n\n\t\t\tconst bool iterValid = iter != m_texparams->end();\n\t\t\tconst GLenum target(_parameters.target);\n\t\t\tif (_parameters.magFilter.isValid() && !(iterValid && iter->second.magFilter == GLint(_parameters.magFilter))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_MAG_FILTER, GLint(_parameters.magFilter));\n\t\t\t\t(*m_texparams)[u32(_parameters.handle)].magFilter = GLint(_parameters.magFilter);\n\t\t\t}\n\t\t\tif (_parameters.minFilter.isValid() && !(iterValid && iter->second.minFilter == GLint(_parameters.minFilter))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_MIN_FILTER, GLint(_parameters.minFilter));\n\t\t\t\t(*m_texparams)[u32(_parameters.handle)].minFilter = GLint(_parameters.minFilter);\n\t\t\t}\n\t\t\t\n#if !defined(IOS) && !defined(EMSCRIPTEN)\n\t\t\tif (_parameters.wrapS.isValid() && !(iterValid && iter->second.wrapS == GLint(_parameters.wrapS))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_S, GLint(_parameters.wrapS));\n\t\t\t\t(*m_texparams)[u32(_parameters.handle)].wrapS = GLint(_parameters.wrapS);\n\t\t\t}\n\t\t\tif (_parameters.wrapT.isValid() && !(iterValid && iter->second.wrapT == GLint(_parameters.wrapT))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_T, GLint(_parameters.wrapT));\n\t\t\t\t(*m_texparams)[u32(_parameters.handle)].wrapT = GLint(_parameters.wrapT);\n\t\t\t}\n#else // !IOS && !EMSCRIPTEN\n\t\t\t// HACK: Emscripten & IOS only support NPOT textures for GL_CLAMP_TO_EDGE\n\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_S, GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE));\n\t\t\t(*m_texparams)[u32(_parameters.handle)].wrapS = GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE);\n\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_T, GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE));\n\t\t\t(*m_texparams)[u32(_parameters.handle)].wrapT = GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE);\n#endif // IOS || EMSCRIPTEN\n\t\t\tif (m_supportMipmapLevel && _parameters.maxMipmapLevel.isValid() && !(iterValid && iter->second.maxMipmapLevel == GLint(_parameters.maxMipmapLevel))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_MAX_LEVEL, GLint(_parameters.maxMipmapLevel));\n\t\t\t\t(*m_texparams)[u32(_parameters.handle)].maxMipmapLevel = GLint(_parameters.maxMipmapLevel);\n\t\t\t}\n\t\t\tif (_parameters.maxAnisotropy.isValid() && !(iterValid && iter->second.maxAnisotropy == GLfloat(_parameters.maxAnisotropy))) {\n\t\t\t\tglTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, GLfloat(_parameters.maxAnisotropy));\n\t\t\t\t(*m_texparams)[u32(_parameters.handle)].maxAnisotropy = GLfloat(_parameters.maxAnisotropy);\n\t\t\t}\n\t\t}\n",
+          "new": "\t\tvoid setTextureParameters(const graphics::Context::TexParameters & _parameters) override\n\t\t{\n\t\t\tconst u32 handle(_parameters.handle);\n\t\t\tauto iter = m_texparams->find(handle);\n\t\t\tconst bool iterValid = iter != m_texparams->end();\n\t\t\ttexture_params * cached = iterValid ? &iter->second : nullptr;\n\t\t\t// Reuse the record for every write; allocate only if a parameter is set.\n\t\t\t// A new record must still send all requested fields to GL on this call.\n\t\t\tauto writeCache = [&]() -> texture_params & {\n\t\t\t\tif (cached == nullptr)\n\t\t\t\t\tcached = &(*m_texparams)[handle];\n\t\t\t\treturn *cached;\n\t\t\t};\n\t\t\tm_bind->bind(_parameters.textureUnitIndex, _parameters.target, _parameters.handle);\n\n\t\t\tconst GLenum target(_parameters.target);\n\t\t\tif (_parameters.magFilter.isValid() && !(iterValid && cached->magFilter == GLint(_parameters.magFilter))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_MAG_FILTER, GLint(_parameters.magFilter));\n\t\t\t\twriteCache().magFilter = GLint(_parameters.magFilter);\n\t\t\t}\n\t\t\tif (_parameters.minFilter.isValid() && !(iterValid && cached->minFilter == GLint(_parameters.minFilter))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_MIN_FILTER, GLint(_parameters.minFilter));\n\t\t\t\twriteCache().minFilter = GLint(_parameters.minFilter);\n\t\t\t}\n\t\t\t\n#if !defined(IOS) && !defined(EMSCRIPTEN)\n\t\t\tif (_parameters.wrapS.isValid() && !(iterValid && cached->wrapS == GLint(_parameters.wrapS))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_S, GLint(_parameters.wrapS));\n\t\t\t\twriteCache().wrapS = GLint(_parameters.wrapS);\n\t\t\t}\n\t\t\tif (_parameters.wrapT.isValid() && !(iterValid && cached->wrapT == GLint(_parameters.wrapT))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_T, GLint(_parameters.wrapT));\n\t\t\t\twriteCache().wrapT = GLint(_parameters.wrapT);\n\t\t\t}\n#else // !IOS && !EMSCRIPTEN\n\t\t\t// HACK: Emscripten & IOS only support NPOT textures for GL_CLAMP_TO_EDGE\n\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_S, GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE));\n\t\t\twriteCache().wrapS = GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE);\n\t\t\tglTexParameteri(target, GL_TEXTURE_WRAP_T, GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE));\n\t\t\twriteCache().wrapT = GLint(graphics::textureParameters::WRAP_CLAMP_TO_EDGE);\n#endif // IOS || EMSCRIPTEN\n\t\t\tif (m_supportMipmapLevel && _parameters.maxMipmapLevel.isValid() && !(iterValid && cached->maxMipmapLevel == GLint(_parameters.maxMipmapLevel))) {\n\t\t\t\tglTexParameteri(target, GL_TEXTURE_MAX_LEVEL, GLint(_parameters.maxMipmapLevel));\n\t\t\t\twriteCache().maxMipmapLevel = GLint(_parameters.maxMipmapLevel);\n\t\t\t}\n\t\t\tif (_parameters.maxAnisotropy.isValid() && !(iterValid && cached->maxAnisotropy == GLfloat(_parameters.maxAnisotropy))) {\n\t\t\t\tglTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, GLfloat(_parameters.maxAnisotropy));\n\t\t\t\twriteCache().maxAnisotropy = GLfloat(_parameters.maxAnisotropy);\n\t\t\t}\n\t\t}\n"
+        }
+      ]
+    }
+  }
+}

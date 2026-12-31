@@ -1,0 +1,8 @@
+feat(retro64): implementa primeiras otimizações gráficas na versão 0.1.4
+
+- Otimiza a consulta de estados OpenGL frequentes no GLideN64
+- Evita chamadas de função no caminho de atributos de vértice inalterados
+- Reutiliza registros do cache de parâmetros de textura
+- Mantém baseline Next intacto e gera variantes otimizada e instrumentada
+- Adiciona comparação A/B com verificação da revisão e dos hashes
+- Adiciona testes de equivalência de chamadas GL simuladas e documentação

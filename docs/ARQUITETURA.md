@@ -46,3 +46,12 @@ Prioridades após baseline:
 - https://github.com/libretro/mupen64plus-libretro-nx/blob/develop/Makefile
 - https://github.com/libretro/parallel-n64/blob/master/Makefile
 - https://github.com/libretro/libretro-super/blob/master/recipes/linux/cores-linux-x64-generic
+
+## Decisão ADR-002 — candidato experimental 0.1.4
+
+Os benchmarks 0.1.3 em Super Mario 64 mostram cerca de 45,6% do tempo
+interno em GLideN64 display lists (tempo inclusivo). Próximo passo:
+reduzir overhead de estados e texturas, sem desabilitar efeitos.
+A variante candidata é construída da revisão Next fixada com
+optimization/edits.json; a referência permanece sem patches.
+A promoção ao RetroLinux permanece dependente de testes A/B e compatibilidade.
