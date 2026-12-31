@@ -1,3 +1,35 @@
+## 0.8.0 — candidato experimental
+- SSA nativo multibloco em caminhos de queda sequencial que atravessam alvos de salto.
+- Intervalos GPR globais por versões SSA, usos Phi nas arestas e cores como preferências da alocação nativa; 14 GPRs disponíveis.
+- Coalescência de operandos e saídas, eliminação seletiva de recargas legadas, CSE com operandos comutativos normalizados.
+- Invariantes de laço priorizam guardas; aliases aritméticos comprovadamente sem overflow ampliam a cobertura.
+- Reutilização guardada de LW adjacentes por versão de memória/endereço; MOV.S e MOV.D normais finitos usando XMM/SSE2 e ponteiros FR.
+- Auditor diferencial ampliado com contadores de traces, memória e FPU e relatórios de falhas; referência 0.7.2 normal/eager preservada.
+- Escopo limitado: CFG arbitrário nativo, Phi resolvido por cópias em desvios, LICM geral, COP1 aritmético/conversões e TLB/MMIO no SSA ainda não completos.
+
+## 0.7.2
+- Restauração do mínimo de seis instruções para eager.
+- Correção da fronteira SSA/legado para cadeias de constantes pré-materializadas.
+- Auditor diferencial escalar/nativo opcional, com preservação do contexto host.
+- Relatório de divergência por região, palavras VR4300, registradores e último escritor de referência.
+- Validação falha se houver divergência, auditoria sem execução ou cobertura incompleta.
+- Referência 0.7.1 preservada como alvo separado; sem confirmação em ROM até o teste local.
+
+## 0.7.1
+- Contenção da regressão eager: política de regiões igual ao normal.
+- Rastreio opcional de regiões SSA e contador de regiões curtas adiadas.
+- Qualificação de desempenho por identidade exata e checkpoints de RAM.
+- Rodadas de validação retornam erro em caso de divergência.
+- Correção a confirmar em jogo real; a causa fundamental das regiões curtas permanece em investigação.
+
+## 0.7.0
+- CFG limitado com dominadores, Phi, laços naturais e versões de memória.
+- Especialização guardada de SSA inteiro e LW, com caminho original em caso de falha.
+- Shift variável VR4300, imediatos ALU, janelas de 32 instruções e seleção inicial/hot.
+- Planejamento de intervalos FPR/XMM, sem emissão COP1 experimental.
+- Validação de RAM por checkpoint e comparação opcional de PNGs.
+- Backend multibloco nativo completo, LICM e confirmação em jogos continuam pendentes.
+
 # Changelog
 ## 0.6.0 — alocador SSA, hot tiers e pipeline GPU — 2026-12-31
 

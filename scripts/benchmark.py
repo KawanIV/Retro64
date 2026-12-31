@@ -18,11 +18,13 @@ import sys
 import tempfile
 import time
 from hardware import collect
+from validate import compare_states, qualify_performance
 from build import VARIANTS, NEW_GROUPS
 from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS, FINAL_GROUPS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
+AUDIT_CASES={"retro64","retro64-optimized","retro64-ssa-eager","retro64-ssa072","retro64-ssa080","retro64-072","retro64-072-eager","retro64-adaptive","retro64-optimized-instrumented","retro64-lto"}
 CASES = {
     "next": ("mupen64plus_next_libretro.so", "next.opt"),
     "retro64": ("retro64_libretro.so", "next.opt"),
@@ -40,6 +42,10 @@ CASES = {
     "retro64-lto": ("retro64_lto_libretro.so", "next-internal.opt"),
     "retro64-pgo": ("retro64_pgo_libretro.so", "next-internal.opt"),
     "retro64-safe": ("retro64_safe_libretro.so", "next-internal.opt"),
+    "retro64-072": ("retro64_072_libretro.so", "next-internal.opt"),
+    "retro64-072-eager": ("retro64_072_eager_libretro.so", "next-internal.opt"),
+    "retro64-071": ("retro64_071_libretro.so", "next-internal.opt"),
+    "retro64-060-eager": ("retro64_060_eager_libretro.so", "next-internal.opt"),
     "retro64-ssa-eager": ("retro64_ssa_eager_libretro.so", "next-internal.opt"),
     "retro64-tier060-rsp": ("retro64_tier060_libretro.so", "next-rsp.opt"),
     "retro64-adaptive": ("retro64_adaptive_libretro.so", "next-internal.opt"),
@@ -68,7 +74,7 @@ def verify_optimized_build(dist, labels):
              "retro64-014-instrumented": "reference-014-instrumented",
              "retro64-optimized-instrumented": "optimized-instrumented",
              "retro64-lto": "optimized-lto"}
-    names.update({"retro64-safe":"safe-cpu","retro64-ssa-eager":"ssa-eager","retro64-tier060-rsp":"tier060","retro64-adaptive":"adaptive-cpu","retro64-050":"reference-050","next-rsp-reference":"reference-rsp","retro64-rsp":"optimized-rsp"})
+    names.update({"retro64-072":"reference-072","retro64-072-eager":"reference-072-eager","retro64-071":"reference-071","retro64-060-eager":"reference-060-eager","retro64-safe":"safe-cpu","retro64-ssa-eager":"ssa-eager","retro64-tier060-rsp":"tier060","retro64-adaptive":"adaptive-cpu","retro64-050":"reference-050","next-rsp-reference":"reference-rsp","retro64-rsp":"optimized-rsp"})
     names["retro64-040"]="reference-040"
     names["retro64-030"]="reference-030"
     names.update({"retro64-" + k: k for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS})
@@ -102,15 +108,15 @@ def verify_optimized_build(dist, labels):
         if (item.get("variant") != variant or item.get("commit") != commit or
                 item.get("optimization_patch_sha256") != (patch_hash if VARIANTS[variant][2] else None) or
                 any(item.get(k + "_patch_sha256") != (digest(v) if k in NEW_GROUPS.get(variant, ()) else None) for k,v in NEW_MANIFESTS.items()) or
-                (variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "optimized-lto", "optimized-instrumented") and "HAVE_PARALLEL_RSP=1" not in item.get("make_args", [])) or
-                (variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","optimized-lto","optimized-instrumented") and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU" not in item.get("make_args", [])) or
-                (variant == "ssa-eager" and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER" not in item.get("make_args", [])) or
+                (variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "reference-072", "reference-072-eager", "reference-071", "reference-060-eager", "optimized-lto", "optimized-instrumented") and "HAVE_PARALLEL_RSP=1" not in item.get("make_args", [])) or
+                (variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","ssa070","ssa071","ssa072","ssa080","reference-072","reference-071","optimized-lto","optimized-instrumented") and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU" not in item.get("make_args", [])) or
+                (variant in ("ssa-eager","reference-072-eager","reference-060-eager") and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER" not in item.get("make_args", [])) or
                 (variant == "optimized-lto" and "HAVE_LTCG=1" not in item.get("make_args", [])) or
                 item.get("geometry_patch_sha256") != (geo_hash if geo else None) or
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
                 item.get("sha256") != digest(dist / CASES[label][0])):
-            raise ValueError(f"{label}: stale or unverified 0.6.0 build; rebuild the variant.")
+            raise ValueError(f"{label}: stale or unverified Retro64 build; rebuild the variant.")
         if item.get("compiler"):
             compilers.add(item["compiler"])
         binaries[label] = item.get("sha256")
@@ -303,6 +309,17 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                    XDG_DATA_HOME=str(private / "data"))
         env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
         env.pop("RETRO64_INTERNAL_WARMUP", None)
+        env.pop("RETRO64_VALIDATE_STATE_OUT", None)
+        env.pop("RETRO64_VALIDATE_STATE_INTERVAL", None)
+        env.pop("RETRO64_SSA_AUDIT", None)
+        env.pop("RETRO64_SSA_GLOBAL", None)  # benchmark the actual manifest policy
+        if a.ssa_audit and label in AUDIT_CASES:
+            env["RETRO64_SSA_AUDIT"]="1"
+            result["ssa_audit_requested"]=True
+        if a.validate_state:
+            env["RETRO64_VALIDATE_STATE_OUT"] = str(folder / "state.csv")
+            env["RETRO64_VALIDATE_STATE_INTERVAL"] = str(a.state_interval)
+            result["state_validation"] = True
         if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
             env["RETRO64_INTERNAL_PROFILE_OUT"] = str(folder / "internal.json")
             env["RETRO64_INTERNAL_WARMUP"] = str(a.warmup)
@@ -376,6 +393,22 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         h,r,i,s,m=matches[-1]
         result.update(ssa_hot_recompiles=int(h),ssa_regions=int(r),ssa_instructions=int(i),
                       ssa_spills=int(s),ssa_host_mask="0x"+m,ssa_host_registers_used=int(m,16).bit_count())
+    if (folder / "retroarch.log").exists():
+        log_text=(folder / "retroarch.log").read_text(errors="replace")
+        for pattern,fields in [
+            (r"Retro64 CFG: units=(\d+) nodes=(\d+) phis=(\d+) loops=(\d+) memphis=(\d+) guards=(\d+)",("cfg_units","cfg_nodes","cfg_phis","cfg_loops","cfg_memory_phis","cfg_guarded_regions")),
+            (r"Retro64 FP plan: values=(\d+) spills=(\d+) xmmmask=0x([0-9a-fA-F]+)",("fp_plan_values","fp_plan_spills","fp_plan_xmm_mask")),
+            (r"Retro64 Memory SSA: guarded_loads=(\d+)",("ssa_guarded_loads",)),
+            (r"Retro64 SSA policy: (?:compatible-071|boundary-072) deferred_short=(\d+)",("ssa_short_deferred",)),
+            (r"Retro64 SSA boundary: const_reloads=(\d+) early_values=(\d+)",("ssa_const_reloads","ssa_const_early_values")),
+            (r"Retro64 Global SSA: traces=(\d+) blocks=(\d+) values=(\d+) spills=(\d+) mask=0x([0-9a-fA-F]+) phi_edges=(\d+)",("global_traces","global_blocks","global_values","global_spills","global_gpr_mask","global_phi_edges")),
+            (r"Retro64 Global emit: direct=(\d+) reuse=(\d+) coalesced=(\d+) loop_guards=(\d+) memory=(\d+) fp=(\d+)",("global_direct_results","global_reused_inputs","global_coalesced","global_loop_guards","global_memory_reuse","global_fp_native")),
+            (r"Retro64 AUDIT extra: memory=(\d+) fp=(\d+) traces=(\d+)",("ssa_audit_memory_checked","ssa_audit_fp_checked","ssa_audit_trace_checked")),
+            (r"Retro64 AUDIT summary: checked=(\d+) mismatch=(\d+) unsupported=(\d+) skipped=(\d+)",("ssa_audit_checked","ssa_audit_mismatch","ssa_audit_unsupported","ssa_audit_skipped"))]:
+            hits=re.findall(pattern,log_text)
+            if hits:
+                values=hits[-1] if isinstance(hits[-1],tuple) else (hits[-1],)
+                result.update({k: ("0x"+v if k.endswith("_mask") else int(v)) for k,v in zip(fields,values)})
     (folder / "result.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     return result
 
@@ -385,6 +418,11 @@ def main():
     p.add_argument("rom", type=Path, help="Local authorized ROM (.z64/.n64/.v64)")
     p.add_argument("--cases", nargs="+", choices=list(CASES),
                    default=["next-internal-reference", "retro64-optimized"])
+    p.add_argument("--validate-state", action="store_true", help="Hash system RAM at fixed calls; separate correctness run, not a speed benchmark")
+    p.add_argument("--state-interval", type=int, default=300)
+    p.add_argument("--ssa-audit", action="store_true", help="Run independent scalar versus native SSA at every native region (diagnostic only; requires --validate-state)")
+    p.add_argument("--validation-results", type=Path, help="Require matching state validation from the exact ROM, proxy, binaries and profiles before performance run")
+    p.add_argument("--validation-baseline", default="next-internal-reference")
     p.add_argument("--frames", type=int, default=18000)
     p.add_argument("--warmup", type=int, default=1800)
     p.add_argument("--repeat", type=int, default=5)
@@ -396,6 +434,8 @@ def main():
     p.add_argument("--dist", type=Path, default=DIST)
     p.add_argument("--out", type=Path)
     a = p.parse_args()
+    if not 1 <= a.state_interval <= 100000000:
+        p.error("Invalid state interval")
     if not 2 <= a.frames <= 100000000 or not 0 <= a.warmup <= a.frames - 2 or not 1 <= a.repeat <= 20 or a.timeout <= 0:
         p.error("Invalid frames, warmup, repeat or timeout.")
     if len(set(a.cases)) != len(a.cases):
@@ -421,13 +461,26 @@ def main():
         build_manifest = verify_optimized_build(a.dist, a.cases)
     except (OSError, ValueError) as exc:
         p.error(str(exc))
+    if a.ssa_audit and (not a.validate_state or not set(a.cases)&AUDIT_CASES):
+        p.error("--ssa-audit requires --validate-state and an auditable SSA candidate (0.7.2+); do not benchmark audit timing")
+    if a.validate_state and a.validation_results:
+        p.error("--validate-state and --validation-results are mutually exclusive")
+    qualification=None
+    if a.validation_results:
+        try:
+            qualification=qualify_performance(a.validation_results,
+                {"rom_sha256":digest(a.rom),"proxy_sha256":digest(proxy)},
+                [(label,digest(core),digest(profile)) for label,core,profile in case_paths],
+                a.validation_baseline)
+        except (OSError,ValueError,KeyError) as exc:
+            p.error(str(exc))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = (a.out or ROOT / "results" / stamp).resolve()
     output.mkdir(parents=True, exist_ok=False)
     version = subprocess.run([retroarch, "--version"], capture_output=True, text=True, timeout=20)
     metadata = {"rom_sha256": digest(a.rom), "rom_filename": a.rom.name,
                 "retroarch_version": version.stdout + version.stderr, "proxy_sha256": digest(proxy),
-                "hardware": collect(), "mode": a.mode,
+                "hardware": collect(), "mode": a.mode, "state_validation": a.validate_state, "ssa_audit": a.ssa_audit, "state_interval": a.state_interval if a.validate_state else None,
                 "warning": "Boot/attract sequence without scripted input. Requested options may differ from effective settings."}
     if build_manifest is not None:
         (output / "build-manifest.json").write_text(json.dumps(build_manifest, indent=2) + "\n")
@@ -439,9 +492,45 @@ def main():
         for label, core, profile in case_paths[offset:] + case_paths[:offset]:
             print(f"[{repeat}/{a.repeat}] {label}", flush=True)
             r = run_case(a, label, repeat, output, core, profile, proxy, retroarch)
+            if qualification:
+                r["state_qualification"]=qualification[label]
             results.append(r)
             print(r["status"], r.get("retro_run_hz"), r.get("error", ""), flush=True)
             (output / "results.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+    validation_ok=True
+    if a.validate_state:
+        try:
+            report=compare_states(output,a.validation_baseline)
+        except (OSError,ValueError,KeyError) as exc:
+            report={"state_status":"incomplete","error":str(exc)}
+        if a.ssa_audit:
+            bad=[]
+            for r in results:
+                if not r.get("ssa_audit_requested"):continue
+                if not r.get("ssa_audit_checked") or r.get("ssa_audit_mismatch")!=0 or r.get("ssa_audit_unsupported")!=0 or r.get("ssa_audit_skipped")!=0:
+                    bad.append({"case":r["case"],"repeat":r["repeat"],"checked":r.get("ssa_audit_checked"),"mismatch":r.get("ssa_audit_mismatch"),"unsupported":r.get("ssa_audit_unsupported"),"skipped":r.get("ssa_audit_skipped")})
+            report["ssa_audit_status"]="different_or_incomplete" if bad else "matching_regions"
+            report["ssa_audit_failures"]=bad
+            report["ssa_global_coverage"]=[{
+                "case":r["case"],"repeat":r["repeat"],
+                "compiled_traces":r.get("global_traces"),
+                "executed_trace_checks":r.get("ssa_audit_trace_checked"),
+                "compiled_memory_reuse":r.get("global_memory_reuse"),
+                "executed_memory_checks":r.get("ssa_audit_memory_checked"),
+                "compiled_fp_moves":r.get("global_fp_native"),
+                "executed_fp_checks":r.get("ssa_audit_fp_checked"),
+            } for r in results if r.get("ssa_audit_requested") and "global_traces" in r]
+            report["ssa_global_coverage_note"]="Zero checks means that lowering was not exercised; a matching summary does not certify unexecuted code."
+        report["visual_status"]="not_tested"
+        report["scope"]="RAM checkpoints only; timing measurements in this run are not performance results."
+        (output/"validation.json").write_text(json.dumps(report,indent=2)+"\n")
+        validation_ok=report["state_status"]=="matching" and report.get("ssa_audit_status","matching_regions")=="matching_regions"
+        quals=report.get("case_qualification",{})
+        for r in results:
+            r["state_qualification"]=quals.get(r["case"],"unqualified")
+            r["performance_eligible"]=False
+        (output/"results.json").write_text(json.dumps(results,indent=2,allow_nan=False)+"\n")
+        print("State validation:",report["state_status"],flush=True)
     columns = list(dict.fromkeys(k for r in results for k in r))
     with (output / "summary.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=columns)
@@ -451,9 +540,10 @@ def main():
         fields = ["case", "repeat", "status", "retro_run_hz", "nominal_core_hz", "audio_batch_shortfall_frames"]
         w = csv.DictWriter(f, fieldnames=fields, delimiter="\t", extrasaction="ignore")
         w.writeheader()
-        w.writerows(results)
+        if not a.validate_state:
+            w.writerows(results)
     print("Results:", output)
-    return 0 if all(r["status"].startswith("measured_") for r in results) else 1
+    return 0 if validation_ok and all(r["status"].startswith("measured_") for r in results) else 1
 
 
 if __name__ == "__main__":

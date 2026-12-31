@@ -1,10 +1,58 @@
-# Retro64 0.6.0 — SSA VR4300, alocação x86-64 e RSP JIT adaptativo
+# Retro64 0.8.0 — SSA multibloco e alocação global experimental
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.6.0
+## Atualização 0.8.0
+
+Implementa caminhos nativos SSA multibloco de queda sequencial com entradas
+alternativas preservadas, alocação GPR guiada por versões SSA e intervalos
+globais, coalescência de operandos e saídas, especialização de invariantes
+de laço, reutilização guardada de LW e movimentos MOV.S/MOV.D com SSE2.
+Mantém o auditor diferencial da 0.7.2, estendido a essas novas operações.
+O backend ainda não emite SSA arbitrário sobre desvios/backedges, nem
+aloca FPRs residentes por todos os blocos. Consulte
+[escopo, testes e comandos](docs/OTIMIZACAO_0.8.0.md).
+O candidato exige validação em ROM antes de uso como versão estável.
+
+## Histórico 0.7.2
+
+O eager volta a selecionar regiões inteiras a partir de seis instruções,
+sem desativar as otimizações do SSA. Corrigida a restauração de constantes
+pré-materializadas na passagem do backend SSA para o dynarec legado.
+Um auditor diferencial opcional compara o código nativo com uma implementação
+escalar independente e registra divergências por região, sem corrigi-las
+silenciosamente. Consulte [diagnóstico, comandos e escopo](docs/OTIMIZACAO_0.7.2.md).
+Validação posterior do usuário: tela preta desapareceu; 407.087 verificações
+de região sem divergência, e 72 checkpoints de RAM iguais em duas variantes
+e duas repetições. Escopo: Super Mario 64, não compatibilidade integral.
+
+## Histórico 0.7.1
+
+A versão 0.7.1 contém a regressão do modo eager observada em Super Mario 64:
+a política de seleção volta a ser a mesma que passou nos checkpoints de RAM
+do modo normal 0.7.0. O alvo eager continua disponível como alias de
+compatibilidade do dynarec; não há mais mínimo incondicional de seis
+instruções. Consulte [hotfix, validação e comandos](docs/HOTFIX_0.7.1.md).
+Validação em ROM continua necessária.
+
+## Histórico 0.7.0
+
+A versão 0.7.0 adiciona análise global CFG, dominadores, Phi, laços naturais,
+especialização SSA e de endereços de leitura com guard/fallback. A janela SSA
+aumentou de 24 para 32 instruções e aceita shifts variáveis; no modo normal
+regiões elegíveis já são usadas na primeira compilação. O planejador XMM/FPR
+ainda não emite código COP1. O backend nativo continua regional, com linker
+legado. Consulte [escopo, limitações e validação](docs/OTIMIZACAO_0.7.0.md).
+
+```bash
+bash build.sh --target optimized --jobs 4 --offline
+bash build.sh --target ssa-eager --jobs 4 --offline
+python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases next-internal-reference retro64-optimized retro64-ssa-eager
+```
+
+## Histórico 0.6.0
 
 Versão cumulativa sobre 0.5.0: alocador linear scan global no novo backend SSA,
 com 14 GPRs x86-64 disponíveis, representações de 32 e 64 bits, propagação de
@@ -38,6 +86,7 @@ Pasta de logs: results/<data-hora>/ (compacte somente a última).
 
 Alvos adicionais, nunca obrigatórios para atualização:
 - `isolation`: 0.5.0 (com correção de assinatura GL), oito grupos 0.6.0 e candidato.
+- `reference-060-eager`: recompila a variante eager 0.6.0.
 - `ssa-eager`: ativa as regiões SSA já na compilação inicial, para validar cobertura.
 - `safe-cpu`: mesmas otimizações restantes, sem promoção SSA/CPU.
 - `adaptive-cpu`: mesmo backend adaptativo do candidato principal, nome separado.
@@ -127,7 +176,7 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato completo 0.6.0 (sem instrumentação interna) |
+| retro64_libretro.so | candidato 0.7.1 (sem instrumentação interna) |
 | retro64_014_libretro.so | referência 0.1.4 recompilada |
 | retro64_geometry_libretro.so | 0.1.4 + somente geometria (legacy-isolation) |
 | retro64_shader_libretro.so | 0.1.4 + somente shaders (legacy-isolation) |

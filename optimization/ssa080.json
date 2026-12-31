@@ -1,0 +1,215 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "static unsigned r64_cfg_mem_guards,r64_short_deferred;",
+          "new": "static unsigned r64_cfg_mem_guards,r64_short_deferred;\nstatic unsigned r64_global_traces,r64_global_blocks,r64_global_values,r64_global_spills,r64_global_mask,r64_global_phi_edges;\nstatic unsigned r64_direct_results,r64_reused_inputs,r64_coalesced,r64_loop_guards,r64_memory_reuse;\nstatic unsigned r64_fp_native;\nstatic uint64_t r64_audit_memory_checked,r64_audit_fp_checked;\nstatic int r64_080_enabled;\n"
+        },
+        {
+          "old": "int op,a,b,guest,live,last,reg,spill;",
+          "new": "int op,a,b,guest,live,last,reg,spill,prefer;"
+        },
+        {
+          "old": "(struct r64_snode){op,a,b,guest,0,i,-1,-1,value}",
+          "new": "(struct r64_snode){op,a,b,guest,0,i,-1,-1,-1,value}"
+        },
+        {
+          "old": "int count, current[32], written[32], spills;",
+          "new": "int count, current[32], written[32], spills;\n  int global_alloc, coalesced;"
+        },
+        {
+          "old": "    int reg=-1;\n    for(unsigned k=0;k<sizeof(order)/sizeof(order[0]);k++)if(owner[order[k]]<0){reg=order[k];break;}",
+          "new": "    int reg=-1;\n    // A two-address output can inherit its dying left operand. Never reuse\n    // a live-out value or the fixed stack/scratch registers.\n    int a=s->v[i].a;\n    if(s->global_alloc&&a>=0&&s->v[a].last==i&&s->v[a].reg>=0&&owner[s->v[a].reg]==a){\n      reg=s->v[a].reg;s->coalesced++;\n    }\n    int p=s->v[i].prefer;\n    if(reg<0&&s->global_alloc&&p>=0&&p<15&&p!=4&&owner[p]<0)reg=p;\n    if(reg<0)for(unsigned k=0;k<sizeof(order)/sizeof(order[0]);k++)if(owner[order[k]]<0){reg=order[k];break;}"
+        },
+        {
+          "old": "static void r64_ssa_emit(struct r64_ssa *s)\n{\n  // Preserve",
+          "new": "static void r64_ssa_emit_mask(struct r64_ssa *s,unsigned direct_mask)\n{\n  unsigned saved=s->used&~direct_mask;\n  // Preserve"
+        },
+        {
+          "old": "for(int r=0;r<16;r++)if(s->used&(1u<<r))emit_pushreg(r);",
+          "new": "for(int r=0;r<16;r++)if(saved&(1u<<r))emit_pushreg(r);"
+        },
+        {
+          "old": "  for(int r=15;r>=0;r--)if(s->used&(1u<<r))emit_popreg(r);\n}\nstatic int r64_decode_ssa",
+          "new": "  for(int r=15;r>=0;r--)if(saved&(1u<<r))emit_popreg(r);\n}\nstatic void r64_ssa_emit(struct r64_ssa *s){r64_ssa_emit_mask(s,0);}\nstatic int r64_decode_ssa"
+        },
+        {
+          "old": "      case 0x21:kind=R64_ADD32;break;case 0x23:kind=R64_SUB32;break;\n      case 0x2d:kind=R64_ADD64;break;case 0x2f:kind=R64_SUB64;break;",
+          "new": "      case 0x20:if(!r64_080_enabled||(rs&&rt))return 0; /* ADD with zero */\n      case 0x21:kind=R64_ADD32;break;\n      case 0x22:if(!r64_080_enabled||(rt&&rs!=rt))return 0; /* SUB x,x or x,0 */\n      case 0x23:kind=R64_SUB32;break;\n      case 0x2c:if(!r64_080_enabled||(rs&&rt))return 0;\n      case 0x2d:kind=R64_ADD64;break;\n      case 0x2e:if(!r64_080_enabled||(rt&&rs!=rt))return 0;\n      case 0x2f:kind=R64_SUB64;break;"
+        },
+        {
+          "old": "      case 0x09:kind=R64_ADD32;break;case 0x19:kind=R64_ADD64;break;",
+          "new": "      case 0x08:if(!r64_080_enabled||imm)return 0;\n      case 0x09:kind=R64_ADD32;break;\n      case 0x18:if(!r64_080_enabled||imm)return 0;\n      case 0x19:kind=R64_ADD64;break;"
+        },
+        {
+          "old": "      case 0x21:v=r64_audit_sx((uint32_t)a+(uint32_t)b);break;\n      case 0x23:v=r64_audit_sx((uint32_t)a-(uint32_t)b);break;\n      case 0x2d:v=a+b;break;case 0x2f:v=a-b;break;",
+          "new": "      case 0x20:if(rs&&rt)return 0;\n      case 0x21:v=r64_audit_sx((uint32_t)a+(uint32_t)b);break;\n      case 0x22:if(rt&&rs!=rt)return 0;\n      case 0x23:v=r64_audit_sx((uint32_t)a-(uint32_t)b);break;\n      case 0x2c:if(rs&&rt)return 0;\n      case 0x2d:v=a+b;break;\n      case 0x2e:if(rt&&rs!=rt)return 0;\n      case 0x2f:v=a-b;break;"
+        },
+        {
+          "old": "      case 9:v=r64_audit_sx((uint32_t)a+(uint32_t)imm);break;\n      case 0x19:v=a+imm;break;",
+          "new": "      case 8:if(imm)return 0;\n      case 9:v=r64_audit_sx((uint32_t)a+(uint32_t)imm);break;\n      case 0x18:if(imm)return 0;\n      case 0x19:v=a+imm;break;"
+        },
+        {
+          "old": "struct r64_fp_interval { short first,last; };",
+          "new": "struct r64_fp_interval { short first,last; };\nstatic signed char r64_gpr_color[R64_CFG_IDS],r64_fpr_color[R64_CFG_IDS];\nstatic struct r64_fp_interval r64_gpr_interval[R64_CFG_IDS];\nstatic void r64_global_touch(unsigned id,int pos)\n{\n  if(!id||id>=R64_CFG_IDS)return;\n  struct r64_fp_interval *v=&r64_gpr_interval[id];\n  if(v->first<0||pos<v->first)v->first=pos;\n  if(pos>v->last)v->last=pos;\n}\n// GPR live-in/out equations across CFG edges; opaque operations and exits\n// observe all architectural registers. Phi operands are uses on predecessor\n// edges, not in the destination block. Intervals conservatively span holes.\nstatic void r64_cfg_plan_gpr(const struct r64_cfg *g)\n{\n  memset(r64_gpr_color,-1,sizeof(r64_gpr_color));\n  memset(r64_gpr_interval,-1,sizeof(r64_gpr_interval));\n  uint32_t in[R64_CFG_MAX]={0},outlive[R64_CFG_MAX]={0},use[R64_CFG_MAX],def[R64_CFG_MAX];\n  for(int i=0;i<g->n;i++){\n    const struct r64_cfg_vertex *v=&g->v[i];uint32_t w=v->ins;\n    unsigned rs=(w>>21)&31,rt=(w>>16)&31;\n    use[i]=UINT32_C(0xfffffffe);def[i]=0;\n    if(r64_decode_ssa(NULL,w)){\n      use[i]=0;if(w>>26!=15)use[i]|=1u<<rs;\n      if(!(w>>26))use[i]|=1u<<rt;\n      if(v->dst>0)def[i]=1u<<v->dst;\n    }\n    use[i]&=~1u;\n  }\n  for(int round=0;round<=g->n*32;round++){\n    int changed=0;\n    for(int i=g->n-1;i>=0;i--){\n      uint32_t o=g->v[i].ns?0:UINT32_C(0xfffffffe);\n      for(int k=0;k<g->v[i].ns;k++)o|=in[g->v[i].succ[k]];\n      uint32_t n=use[i]|(o&~def[i]);\n      changed|=o!=outlive[i]||n!=in[i];outlive[i]=o;in[i]=n;\n    }\n    if(!changed)break;\n  }\n  for(int i=0;i<g->n;i++)for(int r=1;r<32;r++){\n    unsigned id=g->in[i][r];\n    if((in[i]>>r)&1){\n      r64_global_touch(id,i);\n      if(id==r64_cfg_id(i,r,1)){\n        if(g->v[i].entry){r64_global_touch(r+1,i);r64_global_phi_edges++;}\n        for(int k=0;k<g->np[i];k++){\n          int p=g->parents[i][k];r64_global_touch(g->out[p][r],p);r64_global_phi_edges++;\n          // Backedges extend the Phi live interval through the loop.\n          if(p>=i)r64_global_touch(id,p);\n        }\n      }\n    }\n    if((outlive[i]>>r)&1)r64_global_touch(g->out[i][r],i);\n  }\n  static const int order[]={8,9,10,11,12,13,14,0,1,2,3,5,6,7};\n  int owner[16],head[R64_CFG_MAX],next[R64_CFG_IDS];\n  for(int h=0;h<16;h++)owner[h]=-1;\n  for(int i=0;i<g->n;i++)head[i]=-1;\n  for(int id=R64_CFG_IDS-1;id>0;id--)if(r64_gpr_interval[id].first>=0){\n    int at=r64_gpr_interval[id].first;next[id]=head[at];head[at]=id;\n  }\n  for(int at=0;at<g->n;at++){\n    for(int h=0;h<16;h++)if(owner[h]>=0&&r64_gpr_interval[owner[h]].last<at)owner[h]=-1;\n    for(int id=head[at];id>=0;id=next[id]){\n      r64_global_values++;int h=-1;\n      for(unsigned k=0;k<sizeof(order)/sizeof(*order);k++)if(owner[order[k]]<0){h=order[k];break;}\n      if(h<0)r64_global_spills++;\n      else {owner[h]=id;r64_gpr_color[id]=h;r64_global_mask|=1u<<h;}\n    }\n  }\n}\nstatic int r64_cfg_pure_dst(uint32_t ins);\nstatic void r64_ssa_build_global(struct r64_ssa *s,int i,int end)\n{\n  s->global_alloc=r64_080_enabled;\n  int use_global=r64_080_enabled&&r64_global.rounds&&end<=r64_global.n;\n  for(int k=i;k<end;k++){\n    int before=s->count;\n    (void)r64_decode_ssa(s,source[k]);\n    if(use_global){\n      for(int j=before;j<s->count;j++)if(s->v[j].op==R64_LOAD)\n        s->v[j].prefer=r64_gpr_color[r64_global.in[i][s->v[j].guest]];\n      int d=r64_cfg_pure_dst(source[k]);\n      if(d>0&&s->current[d]>=0)s->v[s->current[d]].prefer=r64_gpr_color[r64_global.out[k][d]];\n    }\n  }\n  // Coalesce at the exit with the legacy physical low-half assignment.\n  // Conflict checks remain in the native allocator.\n  if(r64_080_enabled)for(int h=0;h<HOST_REGS;h++){\n    int g=regs[end-1].regmap[h];\n    if(h!=EXCLUDE_REG&&g>0&&g<32&&s->written[g]&&\n       !(regs[end-1].isconst&(1u<<h)))s->v[s->current[g]].prefer=h;\n  }\n}\n"
+        },
+        {
+          "old": "  memset(r64_fp_intervals,0xff,sizeof(r64_fp_intervals));",
+          "new": "  memset(r64_fp_intervals,0xff,sizeof(r64_fp_intervals));\n  memset(r64_fpr_color,-1,sizeof(r64_fpr_color));"
+        },
+        {
+          "old": "else{owner[r]=id;*mask|=1u<<r;}",
+          "new": "else{owner[r]=id;r64_fpr_color[id]=r;*mask|=1u<<r;}"
+        },
+        {
+          "old": "  r64_cfg_dominators(g);r64_cfg_versions(g);r64_cfg_constants(g);",
+          "new": "  r64_cfg_dominators(g);r64_cfg_versions(g);r64_cfg_constants(g);\n  if(r64_080_enabled&&g->rounds)r64_cfg_plan_gpr(g);"
+        },
+        {
+          "old": "static void r64_emit_guarded_ssa(struct r64_ssa *s,struct r64_ssa *specialized,int gseed,uint64_t value)",
+          "new": "// Only clone a pure sequential path crossing one or more exported targets.\n// Every target keeps its original entry; the fast path bypasses their legacy\n// preambles. Branches, delay slots, cycle-counter changes and side effects\n// remain in the ordinary dynarec. This is a bounded multi-block trace.\nstatic int r64_trace_end(int i,int *first,int *blocks)\n{\n  *first=-1;*blocks=1;\n  if(!r64_080_enabled||!r64_global.rounds||i<2||i>=r64_global.n||bt[i]||\n     regs[i-1].isconst||!r64_decode_ssa(NULL,source[i-1])||\n     !r64_decode_ssa(NULL,source[i-2])||memcmp(regmap_pre[i],regs[i-1].regmap,HOST_REGS))return i;\n  int end=i;\n  for(;end+1<slen&&end<r64_global.n&&end<i+32;end++){\n    if(is_ds[end]||!r64_decode_ssa(NULL,source[end]))break;\n    int ok=1;\n    for(int h=0;h<HOST_REGS;h++){\n      int pre=regmap_pre[i][h],post=regs[end].regmap[h];\n      if(((pre>=0&&(pre&63)>31)||(post>=0&&(post&63)>31))&&pre!=post)ok=0;\n    }\n    if(!ok)break;\n    if(bt[end]){\n      if(*first<0)*first=end;\n      (*blocks)++;\n    }\n  }\n  // Require work on both sides and an in-unit continuation so the fast\n  // path can rejoin before the ordinary preamble.\n  return *first>i&&end-*first>=2&&end-i>=8?end:i;\n}\nstatic void r64_emit_guarded_ssa(struct r64_ssa *s,struct r64_ssa *specialized,int gseed,uint64_t value)"
+        },
+        {
+          "old": "  for(int k=i;k<end;k++)(void)r64_decode_ssa(&s,source[k]);\n  r64_ssa_allocate(&s);",
+          "new": "  r64_ssa_build_global(&s,i,end);\n  r64_ssa_allocate(&s);\n  r64_coalesced+=s.coalesced;"
+        },
+        {
+          "old": "      for(int k=i;k<end;k++)(void)r64_decode_ssa(&specialized,source[k]);\n      r64_ssa_allocate(&specialized);",
+          "new": "      r64_ssa_build_global(&specialized,i,end);\n      r64_ssa_allocate(&specialized);"
+        },
+        {
+          "old": "  if(gseed && r64_cfg_unit_guards<4){\n    r64_emit_guarded_ssa(&s,&specialized,gseed,r64_global.value[i][gseed]);",
+          "new": "  unsigned direct=0;\n  if(gseed && r64_cfg_unit_guards<4){\n    if(r64_080_enabled&&r64_global.loop[i])r64_loop_guards++;\n    r64_emit_guarded_ssa(&s,&specialized,gseed,r64_global.value[i][gseed]);"
+        },
+        {
+          "old": "  }else r64_ssa_emit(&s);\n#ifndef _WIN32\n  if(audit_this)",
+          "new": "  }else {\n    if(r64_080_enabled)for(int h=0;h<HOST_REGS;h++){\n      int g=regs[end-1].regmap[h];\n      if(h!=EXCLUDE_REG&&g>0&&g<32&&s.written[g]&&\n         !(regs[end-1].isconst&(1u<<h))&&s.v[s.current[g]].reg==h){\n        direct|=1u<<h;r64_direct_results++;\n      }\n    }\n    r64_ssa_emit_mask(&s,direct);\n  }\n#ifndef _WIN32\n  if(audit_this)"
+        },
+        {
+          "old": "    if(h!=EXCLUDE_REG && g>=0 && (g&63)<=31)emit_loadreg(g,h);\n  }\n  r64_restore_legacy_constants",
+          "new": "    if(h!=EXCLUDE_REG && g>=0 && (g&63)<=31){\n      if(direct&(1u<<h))continue;\n#ifndef DESTRUCTIVE_WRITEBACK\n      if(r64_080_enabled&&(g&63)>0&&!s.written[g&63]&&\n         regmap_pre[i][h]==g&&!(regs[end-1].isconst&(1u<<h))){\n        r64_reused_inputs++;continue;\n      }\n#endif\n      emit_loadreg(g,h);\n    }\n  }\n  r64_restore_legacy_constants"
+        },
+        {
+          "old": "  int r64_fused_second=-1;\n  r64_cfg_analyze();",
+          "new": "  int r64_fused_second=-1,r64_trace_join=-1,r64_unit_traces=0;\n  intptr_t r64_trace_jump=0;\n  r64_cfg_analyze();"
+        },
+        {
+          "old": "      int r64_end=i==r64_fused_second?i:r64_region_end(i);\n      if(r64_end>i) {",
+          "new": "      if(i==r64_trace_join){\n        set_jump_target(r64_trace_jump,(intptr_t)out);r64_trace_join=-1;\n        for(int h=0;h<HOST_REGS;h++)r64_const_last[h]=-1;\n      }\n      int first,blocks;\n      int trace_end=(r64_trace_join<0&&r64_unit_traces<2&&i!=r64_fused_second)?r64_trace_end(i,&first,&blocks):i;\n      if(trace_end>i){\n        instr_addr[i]=(uintptr_t)out;r64_emit_region(i,trace_end);\n        r64_global_traces++;r64_global_blocks+=blocks;r64_unit_traces++;\n        r64_trace_jump=(intptr_t)out;emit_jmp(0);r64_trace_join=trace_end;\n        for(int k=i+1;k<first;k++)instr_addr[k]=0;\n        for(int h=0;h<HOST_REGS;h++)r64_const_last[h]=-1;\n        i=first-1;\n#ifndef DESTRUCTIVE_WRITEBACK\n        is32_pre=regs[i].is32;dirty_pre=regs[i].dirty;\n#endif\n        continue;\n      }\n      int r64_end=i==r64_fused_second||r64_trace_join>=0?i:r64_region_end(i);\n      if(r64_end>i) {"
+        },
+        {
+          "old": "          if(r64_try_fuse_logical(i)) {r64_fused_second=i+1;break;}",
+          "new": "          if(r64_trace_join<0&&r64_try_fuse_logical(i)) {r64_fused_second=i+1;break;}"
+        },
+        {
+          "old": "  r64_const_reloads=r64_const_early=0;\n  r64_audit_checked",
+          "new": "  r64_const_reloads=r64_const_early=0;\n  const char *r64_global_env=getenv(\"RETRO64_SSA_GLOBAL\");\n  r64_080_enabled=!r64_global_env||strcmp(r64_global_env,\"0\");\n  r64_global_traces=r64_global_blocks=r64_global_values=r64_global_spills=r64_global_mask=r64_global_phi_edges=0;\n  r64_direct_results=r64_reused_inputs=r64_coalesced=r64_loop_guards=r64_memory_reuse=r64_fp_native=0;\n  r64_audit_memory_checked=r64_audit_fp_checked=0;\n  r64_audit_checked"
+        },
+        {
+          "old": "  DebugMessage(M64MSG_INFO,\"Retro64 AUDIT summary:",
+          "new": "  DebugMessage(M64MSG_INFO,\"Retro64 Global SSA: traces=%u blocks=%u values=%u spills=%u mask=0x%x phi_edges=%u\",r64_global_traces,r64_global_blocks,r64_global_values,r64_global_spills,r64_global_mask,r64_global_phi_edges);\n  DebugMessage(M64MSG_INFO,\"Retro64 Global emit: direct=%u reuse=%u coalesced=%u loop_guards=%u memory=%u fp=%u\",r64_direct_results,r64_reused_inputs,r64_coalesced,r64_loop_guards,r64_memory_reuse,r64_fp_native);\n  DebugMessage(M64MSG_INFO,\"Retro64 AUDIT extra: memory=%llu fp=%llu\",(unsigned long long)r64_audit_memory_checked,(unsigned long long)r64_audit_fp_checked);\n  DebugMessage(M64MSG_INFO,\"Retro64 AUDIT summary:"
+        },
+        {
+          "old": "#elif NEW_DYNAREC == NEW_DYNAREC_X64\n#include \"x64/assem_x64.c\"",
+          "new": "#elif NEW_DYNAREC == NEW_DYNAREC_X64\n#ifdef RETRO64_ADAPTIVE_CPU\nstatic int r64_fp_move_native(int i,int temp);\n#endif\n#include \"x64/assem_x64.c\""
+        },
+        {
+          "old": "static void r64_restore_legacy_constants(int i)",
+          "new": "// Native scalar SSE2 data movement. Exceptional encodings (zero/subnormal,\n // infinity/NaN) retain the original x87 path and its exception behavior.\nstatic void r64_xmm_mem(int prefix,int op,int xmm,int base,int disp)\n{\n  output_byte(prefix);output_rex(0,xmm>>3,0,base>>3);\n  output_byte(0x0f);output_byte(op);output_modrm(2,base&7,xmm&7);\n  if((base&7)==4)output_sib(0,4,base&7);\n  output_w32(disp);\n}\nstatic void r64_read32_base(int dst,int base,int disp)\n{\n  output_rex(0,dst>>3,0,base>>3);output_byte(0x8b);\n  output_modrm(2,base&7,dst&7);if((base&7)==4)output_sib(0,4,base&7);\n  output_w32(disp);\n}\n#ifndef _WIN32\nstatic uint64_t r64_fp_expected;\nstatic void *r64_fp_destination;\nstatic unsigned r64_fp_width,r64_fp_pc;\nstatic void r64_fp_audit_begin(uint32_t pc,uintptr_t word,unsigned unused)\n{\n  (void)unused;unsigned fs=(word>>11)&31,fd=(word>>6)&31;\n  int wide=((word>>21)&31)==17;\n  void *src=wide?(void*)g_dev.r4300.new_dynarec_hot_state.cp1_regs_double[fs]:\n                 (void*)g_dev.r4300.new_dynarec_hot_state.cp1_regs_simple[fs];\n  r64_fp_destination=wide?(void*)g_dev.r4300.new_dynarec_hot_state.cp1_regs_double[fd]:\n                           (void*)g_dev.r4300.new_dynarec_hot_state.cp1_regs_simple[fd];\n  r64_fp_pc=pc;r64_fp_width=wide?8:4;r64_fp_expected=0;\n  memcpy(&r64_fp_expected,src,r64_fp_width);\n}\nstatic void r64_fp_audit_end(void)\n{\n  uint64_t actual=0;memcpy(&actual,r64_fp_destination,r64_fp_width);\n  r64_audit_checked++;r64_audit_fp_checked++;\n  if(actual!=r64_fp_expected){\n    r64_audit_mismatch++;\n    if(r64_audit_mismatch<=8)DebugMessage(M64MSG_ERROR,\"Retro64 AUDIT FP mismatch: pc=%08x width=%u expected=%016llx actual=%016llx\",r64_fp_pc,r64_fp_width,(unsigned long long)r64_fp_expected,(unsigned long long)actual);\n  }\n}\nstatic void r64_mem_audit_ok(void){r64_audit_checked++;r64_audit_memory_checked++;}\nstatic void r64_mem_audit_bad(uint32_t pc,uintptr_t addr,unsigned unused)\n{\n  (void)unused;r64_mem_audit_ok();r64_audit_mismatch++;\n  if(r64_audit_mismatch<=8)DebugMessage(M64MSG_ERROR,\"Retro64 AUDIT memory mismatch: pc=%08x guest=%08x\",pc,(unsigned)addr);\n}\n#endif\nstatic int r64_fp_move_native(int i,int temp)\n{\n  if(!r64_080_enabled||is_delayslot||(opcode2[i]!=16&&opcode2[i]!=17))return 0;\n  unsigned fs=(source[i]>>11)&31,fd=(source[i]>>6)&31;\n  if(fs==fd)return 0;\n  int wide=opcode2[i]==17,xmm=0;\n  if(i<r64_global.n&&r64_global.rounds){\n    unsigned id=r64_global.in[i][fs+33];\n    if(r64_fpr_color[id]>=0)xmm=r64_fpr_color[id];\n  }\n  intptr_t src=wide?(intptr_t)&g_dev.r4300.new_dynarec_hot_state.cp1_regs_double[fs]:\n                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.cp1_regs_simple[fs];\n  intptr_t dst=wide?(intptr_t)&g_dev.r4300.new_dynarec_hot_state.cp1_regs_double[fd]:\n                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.cp1_regs_simple[fd];\n  emit_readptr(src,temp);r64_read32_base(HOST_TEMPREG,temp,wide?4:0);\n  unsigned exp=wide?0x7ff00000u:0x7f800000u;\n  emit_andimm(HOST_TEMPREG,exp,HOST_TEMPREG);\n  emit_cmpimm(HOST_TEMPREG,0);intptr_t small=(intptr_t)out;emit_jeq(0);\n  emit_cmpimm(HOST_TEMPREG,exp);intptr_t large=(intptr_t)out;emit_jeq(0);\n#ifndef _WIN32\n  if(r64_ssa_audit)r64_audit_call((intptr_t)r64_fp_audit_begin,start+i*4,source[i],0);\n#endif\n  r64_ssa_rsp(16,0);r64_xmm_mem(0xf3,0x7f,xmm,4,0);\n  r64_xmm_mem(wide?0xf3:0x66,wide?0x7e:0x6e,xmm,temp,0);\n  emit_readptr(dst,temp);\n  r64_xmm_mem(0x66,wide?0xd6:0x7e,xmm,temp,0);\n  r64_xmm_mem(0xf3,0x6f,xmm,4,0);r64_ssa_rsp(16,1);\n#ifndef _WIN32\n  if(r64_ssa_audit)r64_audit_call((intptr_t)r64_fp_audit_end,0,0,0);\n#endif\n  intptr_t done=(intptr_t)out;emit_jmp(0);\n  set_jump_target(small,(intptr_t)out);set_jump_target(large,(intptr_t)out);\n  // temp still holds src pointer on either guard failure.\n  if(wide)emit_fldl(temp);else emit_flds(temp);\n  emit_readptr(dst,temp);\n  if(wide)emit_fstpl(temp);else emit_fstps(temp);\n  set_jump_target(done,(intptr_t)out);r64_fp_native++;\n  return 1;\n}\nstatic void r64_restore_legacy_constants(int i)"
+        },
+        {
+          "old": "      emit_cmpimm(addr,guest);\n      intptr_t miss=(intptr_t)out;emit_jne(0);\n      emit_readword((intptr_t)direct,tl);\n      r64_load_join",
+          "new": "      emit_cmpimm(addr,guest);\n      intptr_t miss=(intptr_t)out;emit_jne(0);\n      int reuse=-1;\n      // Adjacent identical LW, same SSA memory and address versions, no\n      // delay slot/entry or intervening side effects. Guard still restricts\n      // the actual address to aligned direct KSEG0 RDRAM.\n      if(r64_080_enabled&&i>0&&!bt[i]&&!is_ds[i-1]&&itype[i-1]==LOAD&&\n         opcode[i-1]==0x23&&rs1[i-1]==rs1[i]&&imm[i-1]==offset&&\n         rt1[i-1]>0&&rt1[i-1]!=rs1[i]&&\n         r64_global.in[i][32]==r64_global.in[i-1][32]&&\n         r64_global.in[i][rs1[i]]==r64_global.in[i-1][rs1[i]]){\n        int h=get_reg(i_regs->regmap,rt1[i-1]);\n        if(h>=0&&h!=tl&&h!=addr&&h!=temp&&regmap_pre[i][h]==rt1[i-1]&&\n           i_regs->regmap_entry[h]==rt1[i-1])reuse=h;\n      }\n      if(reuse>=0){\n        emit_mov(reuse,tl);r64_memory_reuse++;\n#ifndef _WIN32\n        if(r64_ssa_audit){\n          emit_readword((intptr_t)direct,HOST_TEMPREG);emit_cmp(HOST_TEMPREG,tl);\n          intptr_t bad=(intptr_t)out;emit_jne(0);\n          r64_audit_call((intptr_t)r64_mem_audit_ok,0,0,0);\n          intptr_t end_audit=(intptr_t)out;emit_jmp(0);\n          set_jump_target(bad,(intptr_t)out);\n          r64_audit_call((intptr_t)r64_mem_audit_bad,start+i*4,guest,0);\n          set_jump_target(end_audit,(intptr_t)out);\n        }\n#endif\n      }else emit_readword((intptr_t)direct,tl);\n      r64_load_join"
+        },
+        {
+          "old": "static uint64_t r64_audit_memory_checked,r64_audit_fp_checked;",
+          "new": "static uint64_t r64_audit_memory_checked,r64_audit_fp_checked,r64_audit_trace_checked;\nstatic int r64_emitting_trace;"
+        },
+        {
+          "old": "  int last[32],n,valid;",
+          "new": "  int last[32],n,valid,trace;"
+        },
+        {
+          "old": "  s->valid=0;if(n<1||n>32)return;",
+          "new": "  s->valid=0;s->trace=(n>>31)!=0;n&=0x7fffffffu;if(n<1||n>32)return;"
+        },
+        {
+          "old": "  s->valid=0;r64_audit_checked++;",
+          "new": "  s->valid=0;r64_audit_checked++;if(s->trace)r64_audit_trace_checked++;"
+        },
+        {
+          "old": "  r64_audit_call((intptr_t)r64_audit_begin,start+i*4,words,n);",
+          "new": "  r64_audit_call((intptr_t)r64_audit_begin,start+i*4,words,n|(r64_emitting_trace?0x80000000u:0));"
+        },
+        {
+          "old": "        instr_addr[i]=(uintptr_t)out;r64_emit_region(i,trace_end);",
+          "new": "        instr_addr[i]=(uintptr_t)out;r64_emitting_trace=1;r64_emit_region(i,trace_end);r64_emitting_trace=0;"
+        },
+        {
+          "old": "  r64_audit_memory_checked=r64_audit_fp_checked=0;",
+          "new": "  r64_audit_memory_checked=r64_audit_fp_checked=r64_audit_trace_checked=0;r64_emitting_trace=0;"
+        },
+        {
+          "old": "Retro64 AUDIT extra: memory=%llu fp=%llu\",(unsigned long long)r64_audit_memory_checked,(unsigned long long)r64_audit_fp_checked",
+          "new": "Retro64 AUDIT extra: memory=%llu fp=%llu traces=%llu\",(unsigned long long)r64_audit_memory_checked,(unsigned long long)r64_audit_fp_checked,(unsigned long long)r64_audit_trace_checked"
+        },
+        {
+          "old": "if(r64_080_enabled&&(g&63)>0&&!s.written[g&63]&&\n         regmap_pre[i][h]==g&&!(regs[end-1].isconst&(1u<<h)))",
+          "new": "if(r64_080_enabled&&g>0&&g<32&&!s.written[g]&&\n         (regs[i-1].dirty&(1u<<h))&&regmap_pre[i][h]==g&&\n         !(regs[end-1].isconst&(1u<<h)))"
+        },
+        {
+          "old": "  r64_ssa_rsp(bytes,1);\n  for(int r=15;r>=0;r--)if(saved&(1u<<r))emit_popreg(r);",
+          "new": "  r64_ssa_rsp(bytes,1);\n  for(int r=0;r<16;r++)if(direct_mask&(1u<<r)){\n    output_rex(0,r>>3,0,r>>3);output_byte(0x89);output_modrm(3,r&7,r&7);\n  }\n  for(int r=15;r>=0;r--)if(saved&(1u<<r))emit_popreg(r);"
+        },
+        {
+          "old": "static void load_assemble(int i,struct regstat *i_regs)",
+          "new": "#if NEW_DYNAREC == NEW_DYNAREC_X64 && defined(RETRO64_ADAPTIVE_CPU)\nstatic int r64_memory_previous_lw(int i,struct regstat *i_regs,int tl,int addr,int temp)\n{\n  if(!r64_080_enabled||i<=0||i>=r64_global.n||!r64_global.rounds||bt[i]||\n     is_ds[i-1]||itype[i-1]!=LOAD||opcode[i-1]!=0x23||opcode[i]!=0x23||\n     rs1[i-1]!=rs1[i]||imm[i-1]!=imm[i]||rt1[i-1]<=0||rt1[i-1]==rs1[i]||\n     r64_global.in[i][32]!=r64_global.in[i-1][32]||\n     r64_global.in[i][rs1[i]]!=r64_global.in[i-1][rs1[i]])return -1;\n  int h=get_reg(i_regs->regmap,rt1[i-1]);\n  return h>=0&&h!=tl&&h!=addr&&h!=temp&&regmap_pre[i][h]==rt1[i-1]&&\n         i_regs->regmap_entry[h]==rt1[i-1]?h:-1;\n}\n#endif\nstatic void load_assemble(int i,struct regstat *i_regs)"
+        },
+        {
+          "old": "      int reuse=-1;\n      // Adjacent identical LW, same SSA memory and address versions, no\n      // delay slot/entry or intervening side effects. Guard still restricts\n      // the actual address to aligned direct KSEG0 RDRAM.\n      if(r64_080_enabled&&i>0&&!bt[i]&&!is_ds[i-1]&&itype[i-1]==LOAD&&\n         opcode[i-1]==0x23&&rs1[i-1]==rs1[i]&&imm[i-1]==offset&&\n         rt1[i-1]>0&&rt1[i-1]!=rs1[i]&&\n         r64_global.in[i][32]==r64_global.in[i-1][32]&&\n         r64_global.in[i][rs1[i]]==r64_global.in[i-1][rs1[i]]){\n        int h=get_reg(i_regs->regmap,rt1[i-1]);\n        if(h>=0&&h!=tl&&h!=addr&&h!=temp&&regmap_pre[i][h]==rt1[i-1]&&\n           i_regs->regmap_entry[h]==rt1[i-1])reuse=h;\n      }",
+          "new": "      // Guard still restricts the actual address to direct aligned KSEG0.\n      int reuse=r64_memory_previous_lw(i,i_regs,tl,addr,temp);"
+        },
+        {
+          "old": "  struct r64_snode *x=&s->v[a],*y=&s->v[b];\n  if(x->op==R64_CONST && y->op==R64_CONST)",
+          "new": "  if(s->global_alloc&&(op==R64_ADD32||op==R64_ADD64||op==R64_AND||op==R64_OR||op==R64_XOR||op==R64_NOR)){\n    int ca=s->v[a].op==R64_CONST,cb=s->v[b].op==R64_CONST;\n    if((ca&&!cb)||(!ca&&!cb&&a>b)){int tmp=a;a=b;b=tmp;}\n  }\n  struct r64_snode *x=&s->v[a],*y=&s->v[b];\n  if(s->global_alloc&&op==R64_SLTU&&y->op==R64_CONST&&!y->value)return b;\n  if(s->global_alloc&&(op==R64_AND||op==R64_OR)){\n    int inverse=op==R64_AND?R64_OR:R64_AND;\n    if(x->op==inverse&&(x->a==b||x->b==b))return b;\n    if(y->op==inverse&&(y->a==a||y->b==a))return a;\n  }\n  if(x->op==R64_CONST && y->op==R64_CONST)"
+        },
+        {
+          "old": "  unsigned char loop[R64_CFG_MAX], known",
+          "new": "  uint32_t loop_invariant[R64_CFG_MAX];\n  unsigned char loop[R64_CFG_MAX], known"
+        },
+        {
+          "old": "  // Natural loops: a backedge target dominates its source. Mark loop members",
+          "new": "  for(int i=0;i<g->n;i++)g->loop_invariant[i]=UINT32_C(0xfffffffe);\n  // Natural loops: a backedge target dominates its source. Mark loop members"
+        },
+        {
+          "old": "        r64_bitset(seen,j);queue[n++]=j;\n      }}\n    }\n  }\n}",
+          "new": "        r64_bitset(seen,j);queue[n++]=j;\n      }}\n    }\n    uint32_t killed=0;\n    for(int q=0;q<g->n;q++)if(r64_bit(seen,q)){\n      if(g->v[q].opaque)killed=UINT32_C(0xfffffffe);\n      else if(g->v[q].dst>0&&g->v[q].dst<32)killed|=1u<<g->v[q].dst;\n    }\n    for(int q=0;q<g->n;q++)if(r64_bit(seen,q))g->loop_invariant[q]&=~killed;\n  }\n}"
+        },
+        {
+          "old": "    for(int g=1;g<32&&!gseed;g++)if(r64_global.known[i][g]){",
+          "new": "    uint32_t priority=r64_080_enabled&&r64_global.loop[i]?r64_global.loop_invariant[i]:0;\n    for(int pass=0;pass<2&&!gseed;pass++)for(int g=1;g<32&&!gseed;g++)if(r64_global.known[i][g]&&\n       (!!(priority&(1u<<g))==(pass==0))){"
+        },
+        {
+          "old": "if(r64_080_enabled&&r64_global.loop[i])r64_loop_guards++;",
+          "new": "if(r64_080_enabled&&r64_global.loop[i]&&(r64_global.loop_invariant[i]&(1u<<gseed)))r64_loop_guards++;"
+        },
+        {
+          "old": "  return h>=0&&h!=tl&&h!=addr&&h!=temp&&regmap_pre[i][h]==rt1[i-1]&&\n         i_regs->regmap_entry[h]==rt1[i-1]?h:-1;",
+          "new": "  return h>=0&&h!=tl&&h!=addr&&h!=temp&&regs[i-1].regmap[h]==rt1[i-1]&&\n         regmap_pre[i][h]==rt1[i-1]&&i_regs->regmap_entry[h]==rt1[i-1]?h:-1;"
+        }
+      ]
+    },
+    "mupen64plus-core/src/device/r4300/new_dynarec/x64/assem_x64.c": {
+      "sha256": "e737af639b3d5694a3dd0b247f320b24763609178ea7bf9421adce646f080271",
+      "changes": [
+        {
+          "old": "  if((source[i]&0x3f)==6) // mov\n  {\n    if(((source[i]>>11)&0x1f)!=((source[i]>>6)&0x1f)) {",
+          "new": "  if((source[i]&0x3f)==6) // mov\n  {\n#ifdef RETRO64_ADAPTIVE_CPU\n    if(r64_fp_move_native(i,temp))return;\n#endif\n    if(((source[i]>>11)&0x1f)!=((source[i]>>6)&0x1f)) {"
+        }
+      ]
+    }
+  }
+}

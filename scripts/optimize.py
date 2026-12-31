@@ -16,7 +16,7 @@ BASE_GROUPS = ("audio", "jit", "graphics")
 ADVANCED_GROUPS = ("dynarec", "microcode", "rspvec", "display")
 DEEP_GROUPS = ("alloc040", "fastmem040", "rspaudio040", "tmem040", "ucode040")
 NEXT_GROUPS = ("native050", "dynmem050", "const050", "cache050", "rsp050", "readback050")
-FINAL_GROUPS = ("spill060", "fusion060", "dispatch060", "tier060", "pipeline060", "hot060", "region060", "ssa060")
+FINAL_GROUPS = ("spill060", "fusion060", "dispatch060", "tier060", "pipeline060", "hot060", "region060", "ssa060", "ssa070", "ssa071", "ssa072", "ssa080")
 NEW_MANIFESTS = {k: MANIFEST.with_name(k + ("020.json" if k in BASE_GROUPS else "030.json"))
                  for k in BASE_GROUPS + ADVANCED_GROUPS}
 NEW_MANIFESTS.update({k: MANIFEST.with_name(k + ".json") for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS})

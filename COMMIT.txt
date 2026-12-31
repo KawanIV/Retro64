@@ -1,8 +1,1 @@
-feat(retro64): adiciona backend SSA VR4300 com alocação de 14 GPRs e recompilação adaptativa 0.6.0
-
-- Implementa SSA linear scan, CSE, DCE, folding e spills em pilha
-- Emite aritmética, lógica, shifts imediatos e comparações MIPS32/MIPS64
-- Adiciona hot-tier CPU e ParaLLEl-RSP com cache por conteúdo exato
-- Pipeline GPU com fences e compatibilidade de assinatura GL
-- PGO automatizado e testes diferenciais de código nativo
-- Preserva fallback legacy; cobertura SSA linear, não IR CFG integral
+feat(retro64): candidato 0.8.0 com SSA multibloco, alocação global guiada e auditoria ampliada

@@ -35,7 +35,8 @@ typedef void (*poll_cb)(void);
 typedef int16_t (*input_cb)(unsigned, unsigned, unsigned, unsigned);
 
 static void *core;
-static FILE *trace;
+static FILE *trace, *state_trace;
+static uint64_t state_interval;
 static locale_t numeric_locale;
 static uint64_t index_run, previous_start;
 static double nominal_fps;
@@ -150,6 +151,20 @@ void retro_init(void) {
             fail("invalid profiler run limit or missing frontend callback");
         max_runs = value;
     }
+    const char *state_path = getenv("RETRO64_VALIDATE_STATE_OUT");
+    state_interval = 0;
+    if (state_path) {
+        const char *period = getenv("RETRO64_VALIDATE_STATE_INTERVAL");
+        char *end = NULL;
+        errno = 0;
+        unsigned long long n = period ? strtoull(period, &end, 10) : 0;
+        if (state_path[0] != '/' || !period || !end || *end || errno || !n || period[0]<'0' || period[0]>'9')
+            fail("invalid state-validation output or interval");
+        state_trace = fopen(state_path, "wx");
+        if (!state_trace) fail("cannot create state validation output");
+        fputs("run,bytes,fnv1a64\n", state_trace);
+        state_interval = n;
+    }
     index_run = previous_start = 0;
     nominal_fps = 0.0;
     ((void (*)(void))symbol("retro_init"))();
@@ -159,6 +174,10 @@ void retro_deinit(void) {
     if (trace) {
         if (fclose(trace)) fail("failed to flush trace");
         trace = NULL;
+    }
+    if (state_trace) {
+        if (fclose(state_trace)) fail("failed to flush state validation trace");
+        state_trace = NULL;
     }
     if (numeric_locale) { freelocale(numeric_locale); numeric_locale = (locale_t)0; }
     /* Keep core handle alive: forwarders cache its symbols. */
@@ -187,6 +206,19 @@ void retro_run(void) {
         (unsigned long long)atomic_load_explicit(&audio_accepted, memory_order_relaxed));
     if (!uselocale(previous_locale)) fail("failed to restore numeric locale");
     if (written < 0) fail("failed to write trace");
+    if (state_trace && (index_run % state_interval == 0 || (max_runs && index_run == max_runs))) {
+        // RETRO_MEMORY_SYSTEM_RAM=2. Never serialize, modify, or export game data.
+        const unsigned char *ram = retro_get_memory_data(2);
+        size_t bytes = retro_get_memory_size(2);
+        uint64_t hash = UINT64_C(14695981039346656037);
+        if (ram && bytes && bytes <= 64u*1024u*1024u) {
+            for (size_t i=0;i<bytes;i++) hash=(hash^ram[i])*UINT64_C(1099511628211);
+            if (fprintf(state_trace,"%llu,%zu,%016llx\n",(unsigned long long)index_run,bytes,(unsigned long long)hash)<0)
+                fail("state-validation write failed");
+        } else if (fprintf(state_trace,"%llu,0,unavailable\n",(unsigned long long)index_run)<0)
+            fail("state-validation write failed");
+        if (fflush(state_trace)) fail("state-validation flush failed");
+    }
     if (max_runs && index_run >= max_runs) {
         /* Publish completion only after every requested row is visible. Flush
          * any overrun too, so the runner can reject an ignored shutdown. */

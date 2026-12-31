@@ -1,0 +1,34 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "  // Eager on first compilation for the proven old minimum; shorter integer\n  // windows are enabled for hot/loop regions or the explicit eager variant.\n  int minimum=8;\n#ifdef RETRO64_SSA_EAGER\n  minimum=6;\n#else\n  if(r64_hot_compile||(i<r64_global.n&&r64_global.loop[i]))minimum=6;\n#endif\n  if(minimum==8&&end-i>=6&&end-i<8)r64_hot_candidate[r64_candidate_slot(start)]=start;\n  return end-i>=minimum?end:i;",
+          "new": "  // 0.7.1: all public CPU modes use the exact same selection policy as\n  // the 0.7.0 normal build, which matched the real-ROM RAM checkpoints.\n  // Unconditional six-instruction windows caused a repeatable regression.\n  int minimum=r64_region_minimum(r64_hot_compile,i<r64_global.n&&r64_global.loop[i]);\n  if(minimum==8&&end-i>=6&&end-i<8){\n    r64_hot_candidate[r64_candidate_slot(start)]=start;\n    r64_short_deferred++;\n  }\n  return end-i>=minimum?end:i;"
+        },
+        {
+          "old": "static int r64_region_end(int i)\n{",
+          "new": "static int r64_region_minimum(int hot,int loop)\n{\n  return hot||loop?6:8;\n}\nstatic int r64_region_end(int i)\n{"
+        },
+        {
+          "old": "static unsigned r64_cfg_mem_guards;",
+          "new": "static unsigned r64_cfg_mem_guards,r64_short_deferred;\nstatic int r64_ssa_trace;"
+        },
+        {
+          "old": "  r64_cfg_mem_guards=0;",
+          "new": "  r64_cfg_mem_guards=0;r64_short_deferred=0;\n  const char *r64_trace_env=getenv(\"RETRO64_SSA_TRACE\");\n  r64_ssa_trace=r64_trace_env&&!strcmp(r64_trace_env,\"1\");"
+        },
+        {
+          "old": "  r64_ssa_host_mask|=s.used;\n  wb_dirtys(regmap_pre[i],regs[i-1].is32,regs[i-1].dirty);",
+          "new": "  r64_ssa_host_mask|=s.used;\n  if(r64_ssa_trace){\n    DebugMessage(M64MSG_INFO,\"Retro64 SSA region: unit=%08x pc=%08x len=%d hot=%d loop=%d mask=%x\",start,start+i*4,end-i,r64_hot_compile,i<r64_global.n&&r64_global.loop[i],s.used);\n    for(int k=i;k<end;k++)DebugMessage(M64MSG_INFO,\"Retro64 SSA op: pc=%08x word=%08x\",start+k*4,source[k]);\n  }\n  wb_dirtys(regmap_pre[i],regs[i-1].is32,regs[i-1].dirty);"
+        },
+        {
+          "old": "  DebugMessage(M64MSG_INFO,\"Retro64 Memory SSA: guarded_loads=%u\",r64_cfg_mem_guards);",
+          "new": "  DebugMessage(M64MSG_INFO,\"Retro64 Memory SSA: guarded_loads=%u\",r64_cfg_mem_guards);\n  DebugMessage(M64MSG_INFO,\"Retro64 SSA policy: compatible-071 deferred_short=%u\",r64_short_deferred);"
+        }
+      ]
+    }
+  }
+}

@@ -207,6 +207,10 @@ VARIANTS = {
     "reference-050": ("reference-050", "retro64_050_libretro.so", True, False, False, False),
     "reference-rsp": ("reference-rsp", "retro64_rsp_reference_libretro.so", False, False, False, False),
     "safe-cpu": ("safe-cpu", "retro64_safe_libretro.so", True, False, False, False),
+    "reference-072": ("reference-072", "retro64_072_libretro.so", True, False, False, False),
+    "reference-072-eager": ("reference-072-eager", "retro64_072_eager_libretro.so", True, False, False, False),
+    "reference-071": ("reference-071", "retro64_071_libretro.so", True, False, False, False),
+    "reference-060-eager": ("reference-060-eager", "retro64_060_eager_libretro.so", True, False, False, False),
     "ssa-eager": ("ssa-eager", "retro64_ssa_eager_libretro.so", True, False, False, False),
     "adaptive-cpu": ("adaptive-cpu", "retro64_adaptive_libretro.so", True, False, False, False),
     "optimized-rsp": ("optimized-rsp", "retro64_rsp_libretro.so", True, False, False, False),
@@ -225,9 +229,17 @@ NEW_GROUPS["reference-030"] = BASE_GROUPS + ADVANCED_GROUPS
 NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + (k,) for k in DEEP_GROUPS})
 NEW_GROUPS["reference-040"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS
 NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + (k,) for k in NEXT_GROUPS})
+NEW_GROUPS["reference-071"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + tuple(k for k in FINAL_GROUPS if k not in ("ssa072","ssa080"))
+NEW_GROUPS["reference-060-eager"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + tuple(k for k in FINAL_GROUPS if k not in ("ssa070","ssa071","ssa072","ssa080"))
+NEW_GROUPS["reference-072"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + tuple(k for k in FINAL_GROUPS if k!="ssa080")
+NEW_GROUPS["reference-072-eager"] = NEW_GROUPS["reference-072"]
 NEW_GROUPS["reference-050"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS
 NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + (k,) for k in FINAL_GROUPS})
 NEW_GROUPS["ssa060"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060")
+NEW_GROUPS["ssa070"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060","ssa070")
+NEW_GROUPS["ssa071"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060","ssa070","ssa071")
+NEW_GROUPS["ssa072"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060","ssa070","ssa071","ssa072")
+NEW_GROUPS["ssa080"] = NEW_GROUPS["ssa072"] + ("ssa080",)
 NEW_GROUPS["region060"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060")
 NEW_GROUPS.update({k + "030": BASE_GROUPS + (k,) for k in ADVANCED_GROUPS})
 
@@ -259,11 +271,11 @@ def build_variant(jobs, lock, offline, variant):
             for name in ("retro64_metrics.c", "retro64_metrics.h"):
                 shutil.copy2(ROOT / "instrumentation" / name, dest / name)
         opts = ["platform=unix", *spec["flags"], "GIT_VERSION=" + commit[:7]]
-        if variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "optimized-lto", "optimized-instrumented"):
+        if variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "reference-072", "reference-072-eager", "reference-071", "reference-060-eager", "optimized-lto", "optimized-instrumented"):
             opts[opts.index("HAVE_PARALLEL_RSP=0")] = "HAVE_PARALLEL_RSP=1"
-        if variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","optimized-lto","optimized-instrumented"):
+        if variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","ssa070","ssa071","ssa072","ssa080","reference-072","reference-071","optimized-lto","optimized-instrumented"):
             opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU")
-        elif variant=="ssa-eager":
+        elif variant in ("ssa-eager","reference-072-eager","reference-060-eager"):
             opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER")
         if variant == "optimized-lto":
             opts.append("HAVE_LTCG=1")
@@ -272,7 +284,7 @@ def build_variant(jobs, lock, offline, variant):
         shutil.copy2(binary, dest)
         return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
                 "binary": dest.name, "variant": variant,
-                "retro64_version": ("0.6.0" if any(k in FINAL_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.5.0" if any(k in NEXT_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.4.0" if any(k in DEEP_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
+                "retro64_version": ("0.8.0" if "ssa080" in NEW_GROUPS.get(variant, ()) else "0.7.2" if "ssa072" in NEW_GROUPS.get(variant, ()) else "0.7.1" if "ssa071" in NEW_GROUPS.get(variant, ()) else "0.7.0" if "ssa070" in NEW_GROUPS.get(variant, ()) else "0.6.0" if any(k in FINAL_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.5.0" if any(k in NEXT_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.4.0" if any(k in DEEP_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
                 **{k + "_patch_sha256": sha256(v) if k in NEW_GROUPS.get(variant, ()) else None for k,v in NEW_MANIFESTS.items()},
                 "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if opt else None,
                 "geometry_patch_sha256": sha256(GEOMETRY_MANIFEST) if geo else None,
