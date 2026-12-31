@@ -24,6 +24,10 @@ CASES = {
     "next": ("mupen64plus_next_libretro.so", "next.opt"),
     "retro64": ("retro64_libretro.so", "next.opt"),
     "next-internal-reference": ("mupen64plus_next_libretro.so", "next-internal.opt"),
+    "retro64-014": ("retro64_014_libretro.so", "next-internal.opt"),
+    "retro64-geometry": ("retro64_geometry_libretro.so", "next-internal.opt"),
+    "retro64-shader": ("retro64_shader_libretro.so", "next-internal.opt"),
+    "retro64-014-instrumented": ("retro64_014_instrumented_libretro.so", "next-internal.opt"),
     "retro64-optimized": ("retro64_libretro.so", "next-internal.opt"),
     "retro64-optimized-instrumented": ("retro64_optimized_instrumented_libretro.so", "next-internal.opt"),
     "retro64-instrumented": ("retro64_instrumented_libretro.so", "next-internal.opt"),
@@ -38,10 +42,16 @@ def digest(path):
 
 
 def verify_optimized_build(dist, labels):
-    """Reject a stale 0.1.3 alias or a candidate compiled from different patches."""
-    variants = {"retro64": ("retro64", "optimized"),
-                "retro64-optimized": ("retro64", "optimized"),
-                "retro64-optimized-instrumented": ("optimized-instrumented", "optimized-instrumented")}
+    """Reject stale binaries, incomplete patch combinations and mixed toolchains."""
+    variants = {
+        "retro64": ("retro64", "optimized", True, True, False),
+        "retro64-optimized": ("retro64", "optimized", True, True, False),
+        "retro64-014": ("reference-014", "reference-014", False, False, False),
+        "retro64-geometry": ("geometry", "geometry", True, False, False),
+        "retro64-shader": ("shader", "shader", False, True, False),
+        "retro64-014-instrumented": ("reference-014-instrumented", "reference-014-instrumented", False, False, True),
+        "retro64-optimized-instrumented": ("optimized-instrumented", "optimized-instrumented", True, True, True),
+    }
     selected = [label for label in labels if label in variants]
     if not selected:
         return None
@@ -49,16 +59,24 @@ def verify_optimized_build(dist, labels):
     lock = json.loads((ROOT / "sources.lock.json").read_text())
     commit = lock["next"]["commit"]
     patch_hash = digest(ROOT / "optimization" / "edits.json")
-    instrumentation_hash = digest(ROOT / "instrumentation" / "edits.json")
+    geo_hash = digest(ROOT / "optimization" / "geometry.json")
+    shader_hash = digest(ROOT / "optimization" / "shader.json")
+    ins_hash = digest(ROOT / "instrumentation" / "edits.json")
+    compilers = set()
+    binaries = {}
     for label in selected:
-        key, variant = variants[label]
+        key, variant, geo, shader, ins = variants[label]
         item = manifest.get(key, {})
         if (item.get("variant") != variant or item.get("commit") != commit or
                 item.get("optimization_patch_sha256") != patch_hash or
-                item.get("sha256") != digest(dist / CASES[label][0]) or
-                (variant.endswith("instrumented") and
-                 item.get("instrumentation_patch_sha256") != instrumentation_hash)):
-            raise ValueError(f"{label}: stale or unverified 0.1.4 build; rebuild the candidate.")
+                item.get("geometry_patch_sha256") != (geo_hash if geo else None) or
+                item.get("shader_patch_sha256") != (shader_hash if shader else None) or
+                item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
+                item.get("sha256") != digest(dist / CASES[label][0])):
+            raise ValueError(f"{label}: stale or unverified 0.1.5 build; rebuild the variant.")
+        if item.get("compiler"):
+            compilers.add(item["compiler"])
+        binaries[label] = item.get("sha256")
     for label, key in [("next", "next"), ("next-internal-reference", "next"),
                        ("retro64-instrumented", "instrumented")]:
         if label in labels:
@@ -66,12 +84,15 @@ def verify_optimized_build(dist, labels):
             if (item.get("commit") != commit or
                     item.get("sha256") != digest(dist / CASES[label][0])):
                 raise ValueError(f"{label}: baseline commit/hash mismatch; rebuild reference.")
-            for candidate in selected:
-                candidate_item = manifest[variants[candidate][0]]
-                if item.get("compiler") and candidate_item.get("compiler") and item["compiler"] != candidate_item["compiler"]:
-                    raise ValueError("Reference and candidate use different recorded compilers; rebuild comparison.")
-            if key == "instrumented" and item.get("instrumentation_patch_sha256", item.get("patch_sha256")) != instrumentation_hash:
+            if item.get("compiler"):
+                compilers.add(item["compiler"])
+            if key == "instrumented" and item.get("instrumentation_patch_sha256", item.get("patch_sha256")) != ins_hash:
                 raise ValueError("Instrumented reference patch mismatch.")
+            binaries[label] = item.get("sha256")
+    if len(compilers) > 1:
+        raise ValueError("Reference and candidate use different recorded compilers; rebuild comparison.")
+    if len(set(binaries.values())) != len(binaries):
+        raise ValueError("Comparison contains identical core hashes; use distinct variants.")
     return manifest
 
 
@@ -234,7 +255,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                    XDG_DATA_HOME=str(private / "data"))
         env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
         env.pop("RETRO64_INTERNAL_WARMUP", None)
-        if label in {"retro64-instrumented", "retro64-optimized-instrumented"}:
+        if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
             env["RETRO64_INTERNAL_PROFILE_OUT"] = str(folder / "internal.json")
             env["RETRO64_INTERNAL_WARMUP"] = str(a.warmup)
         cmd = [retroarch, "--verbose", "--config", str(private / "retroarch.cfg"),
@@ -270,7 +291,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         if p.returncode == 0 and "error" not in result:
             try:
                 result.update(summarize_trace(trace, a.warmup, a.frames))
-                if label in {"retro64-instrumented", "retro64-optimized-instrumented"}:
+                if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
                     result.update(summarize_internal(folder / "internal.json", a.warmup, a.frames))
                 result["status"] = "measured_pending_visual_validation"
             except (OSError, ValueError, KeyError) as e:

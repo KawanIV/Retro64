@@ -1,4 +1,14 @@
 # Changelog
+## 0.1.5 — Geometria SIMD e cache de shaders — 2026-12-31
+- Multiplicação de matrizes 4x4 SSE2 com fallback para alias, ISA e autoverificação numérica.
+- Transformação SIMD de vértices e vetores, clipping por máscara SSE2.
+- Evita copiar posições que a iluminação não consome e evita transformar posições sem luz pontual F3DEX3.
+- Cache frontal de 64 entradas para combiners, chaves completas e invalidação de ciclo de vida.
+- Comparações de chaves inline; mapa ordenado e compilação de shaders mantidos.
+- Mantém a referência 0.1.4 e adiciona builds por grupo, combinados e instrumentados.
+- Verificação de hashes de todos os patches e teste sintético isolado de matriz.
+- Desempenho e compatibilidade do emulador integral aguardam validação em hardware real.
+
 ## 0.1.4 — Primeiras otimizações gráficas — 2026-12-31
 - GLideN64: acesso direto aos oito estados GL conhecidos, com fallback para outros estados.
 - GLideN64: fast path inline de atributos de vértice; preserva atualização quando muda.

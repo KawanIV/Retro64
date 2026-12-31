@@ -12,7 +12,8 @@ import subprocess
 import sys
 import tempfile
 from instrument import apply_to, MANIFEST as INSTRUMENTATION_MANIFEST
-from optimize import apply_to as apply_optimization, MANIFEST as OPTIMIZATION_MANIFEST
+from optimize import (apply_to as apply_optimization, MANIFEST as OPTIMIZATION_MANIFEST,
+                      GEOMETRY_MANIFEST, SHADER_MANIFEST)
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -188,19 +189,29 @@ def build_core(name, jobs, lock, offline):
             "make_args": opts, "binary": baseline.name}
 
 
-def build_variant(jobs, lock, offline, optimized=False, instrumented=False):
+# Variant names and patch sets are deliberately explicit: 0.1.4 is a
+# separately reproducible reference, not a copy of a potentially stale file.
+VARIANTS = {
+    "reference-014": ("reference-014", "retro64_014_libretro.so", True, False, False, False),
+    "geometry": ("geometry", "retro64_geometry_libretro.so", True, True, False, False),
+    "shader": ("shader", "retro64_shader_libretro.so", True, False, True, False),
+    "optimized": ("retro64", "retro64_libretro.so", True, True, True, False),
+    "instrumented": ("instrumented", "retro64_instrumented_libretro.so", False, False, False, True),
+    "reference-014-instrumented": ("reference-014-instrumented", "retro64_014_instrumented_libretro.so", True, False, False, True),
+    "optimized-instrumented": ("optimized-instrumented", "retro64_optimized_instrumented_libretro.so", True, True, True, True),
+}
+
+
+def build_variant(jobs, lock, offline, variant):
+    _, output, opt, geo, shader, ins = VARIANTS[variant]
     spec = SOURCES["next"]
     source = source_for("next", lock, offline)
     commit = lock["next"]["commit"]
-    patches = ([OPTIMIZATION_MANIFEST] if optimized else []) + ([INSTRUMENTATION_MANIFEST] if instrumented else [])
-    for manifest in patches:
+    patches = ([OPTIMIZATION_MANIFEST] if opt else []) + ([GEOMETRY_MANIFEST] if geo else []) + ([SHADER_MANIFEST] if shader else [])
+    for manifest in patches + ([INSTRUMENTATION_MANIFEST] if ins else []):
         patch = json.loads(manifest.read_text())
         if commit != patch["commit"]:
             raise RuntimeError("Variant requires the exact baseline revision: " + patch["commit"])
-    variant = "optimized-instrumented" if optimized and instrumented else ("optimized" if optimized else "instrumented")
-    output = {"optimized": "retro64_libretro.so",
-              "instrumented": "retro64_instrumented_libretro.so",
-              "optimized-instrumented": "retro64_optimized_instrumented_libretro.so"}[variant]
     if lock["next"]["submodules"]:
         raise RuntimeError("Variant export expects no initialized required submodules.")
     with tempfile.TemporaryDirectory(prefix="retro64-" + variant + "-", dir=UPSTREAM) as tmp:
@@ -210,9 +221,9 @@ def build_variant(jobs, lock, offline, optimized=False, instrumented=False):
         archive = tmp / "source.tar"
         run(["git", "archive", "--format=tar", "-o", str(archive), commit], cwd=source)
         run(["tar", "-xf", str(archive), "-C", str(tree)])
-        if optimized:
-            apply_optimization(tree, commit)
-        if instrumented:
+        for patch in patches:
+            apply_optimization(tree, commit, patch)
+        if ins:
             apply_to(tree, commit)
         opts = ["platform=unix", *spec["flags"], "GIT_VERSION=" + commit[:7]]
         binary = compile_core(tree, spec, opts, jobs, variant)
@@ -220,15 +231,18 @@ def build_variant(jobs, lock, offline, optimized=False, instrumented=False):
         shutil.copy2(binary, dest)
         return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
                 "binary": dest.name, "variant": variant,
-                "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if optimized else None,
-                "instrumentation_patch_sha256": sha256(INSTRUMENTATION_MANIFEST) if instrumented else None}
+                "retro64_version": "0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3"),
+                "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if opt else None,
+                "geometry_patch_sha256": sha256(GEOMETRY_MANIFEST) if geo else None,
+                "shader_patch_sha256": sha256(SHADER_MANIFEST) if shader else None,
+                "instrumentation_patch_sha256": sha256(INSTRUMENTATION_MANIFEST) if ins else None}
 
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--jobs", type=int, default=2)
-    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "instrumented", "optimized", "optimized-instrumented", "comparison"], default="all")
+    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "comparison", "isolation", "diagnostics", *VARIANTS], default="all")
     p.add_argument("--offline", action="store_true")
     a = p.parse_args()
     if not 1 <= a.jobs <= 128:
@@ -244,20 +258,22 @@ def main():
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     manifest["profiler_sha256"] = sha256(DIST / "retro64_profiler_libretro.so")
     manifest["compiler"] = run(["gcc", "--version"], capture=True).splitlines()[0]
-    names = ["next", "parallel"] if a.target == "all" else (["next"] if a.target == "comparison" else ([] if a.target in {"profiler", "instrumented", "optimized", "optimized-instrumented"} else [a.target]))
+    names = ["next", "parallel"] if a.target == "all" else ([a.target] if a.target in SOURCES else (["next"] if a.target == "comparison" else []))
     for name in names:
         manifest[name] = build_core(name, a.jobs, lock, a.offline)
         manifest[name]["compiler"] = manifest["compiler"]
         write_json(manifest_path, manifest)
-    for target, key, opt, ins in [
-        ("optimized", "retro64", True, False),
-        ("instrumented", "instrumented", False, True),
-        ("optimized-instrumented", "optimized-instrumented", True, True),
-    ]:
-        if a.target in {"all", target} or (a.target == "comparison" and target == "optimized"):
-            manifest[key] = build_variant(a.jobs, lock, a.offline, optimized=opt, instrumented=ins)
-            manifest[key]["compiler"] = manifest["compiler"]
-            write_json(manifest_path, manifest)
+    targets = {
+        "all": list(VARIANTS),
+        "comparison": ["reference-014", "optimized"],
+        "isolation": ["reference-014", "geometry", "shader", "optimized"],
+        "diagnostics": ["reference-014-instrumented", "optimized-instrumented"],
+    }.get(a.target, [a.target] if a.target in VARIANTS else [])
+    for target in targets:
+        key = VARIANTS[target][0]
+        manifest[key] = build_variant(a.jobs, lock, a.offline, target)
+        manifest[key]["compiler"] = manifest["compiler"]
+        write_json(manifest_path, manifest)
     write_json(manifest_path, manifest)
     print("Build complete:", DIST)
 

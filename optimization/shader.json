@@ -1,0 +1,49 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "GLideN64/src/Combiner.h": {
+      "sha256": "c9128f3640863bf9cedd47c71dd99635d2dbfebc73a125e0a7260d2f9d6cfe1f",
+      "changes": [
+        {
+          "old": "\tgraphics::Combiners m_combiners;",
+          "new": "\tgraphics::Combiners m_combiners;\n\t// Non-owning, direct-mapped front cache. The ordered map still owns\n\t// the lookup/serialization contract and all full keys are checked.\n\tstruct R64CombinerEntry {\n\t\tu64 key = 0;\n\t\tgraphics::CombinerProgram * program = nullptr;\n\t};\n\tR64CombinerEntry m_r64Recent[64];\n\tstatic unsigned r64CombinerIndex(u64 key)\n\t{\n\t\tkey ^= key >> 33;\n\t\tkey *= 0xff51afd7ed558ccdULL;\n\t\tkey ^= key >> 33;\n\t\treturn static_cast<unsigned>(key) & 63U;\n\t}\n\tvoid r64InvalidateCombiners()\n\t{\n\t\tfor (auto & entry : m_r64Recent)\n\t\t\tentry.program = nullptr;\n\t}"
+        }
+      ]
+    },
+    "GLideN64/src/Combiner.cpp": {
+      "sha256": "2d49f229f9e6d6e0466d1a679b10223da42e2d67cf1f643a50e449609b8c5088",
+      "changes": [
+        {
+          "old": "void CombinerInfo::init()\n{",
+          "new": "void CombinerInfo::init()\n{\n\tr64InvalidateCombiners();"
+        },
+        {
+          "old": "void CombinerInfo::destroy()\n{",
+          "new": "void CombinerInfo::destroy()\n{\n\tr64InvalidateCombiners();"
+        },
+        {
+          "old": "\tauto iter = m_combiners.find(key);\n\tif (iter != m_combiners.end()) {\n\t\tm_pCurrent = iter->second;\n\t} else {\n\t\tm_pCurrent = Combiner_Compile(key);\n\t\tm_pCurrent->update(true);\n\t\tm_combiners[m_pCurrent->getKey()] = m_pCurrent;\n\t}\n\tm_bChanged = true;",
+          "new": "\tconst u64 mux = key.getMux();\n\tauto & entry = m_r64Recent[r64CombinerIndex(mux)];\n\tif (entry.program != nullptr && entry.key == mux) {\n\t\tm_pCurrent = entry.program;\n\t} else {\n\t\tauto iter = m_combiners.find(key);\n\t\tif (iter != m_combiners.end()) {\n\t\t\tm_pCurrent = iter->second;\n\t\t\tentry.key = mux;\n\t\t\tentry.program = m_pCurrent;\n\t\t} else {\n\t\t\tm_pCurrent = Combiner_Compile(key);\n\t\t\tm_pCurrent->update(true);\n\t\t\tconst CombinerKey & actual = m_pCurrent->getKey();\n\t\t\tm_combiners[actual] = m_pCurrent;\n\t\t\t// A compiler may canonicalize the key. Cache only the map's\n\t\t\t// actual key, never a requested alias that was not inserted.\n\t\t\tauto & inserted = m_r64Recent[r64CombinerIndex(actual.getMux())];\n\t\t\tinserted.key = actual.getMux();\n\t\t\tinserted.program = m_pCurrent;\n\t\t}\n\t}\n\tm_bChanged = true;"
+        }
+      ]
+    },
+    "GLideN64/src/CombinerKey.h": {
+      "sha256": "626b3bbd6236c595e0195d2115717bd0e10d0d8ffd106efc73c0ed014f98fd18",
+      "changes": [
+        {
+          "old": "\tbool operator==(const CombinerKey & _other) const;\n\tbool operator<(const CombinerKey & _other) const;",
+          "new": "\tbool operator==(const CombinerKey & _other) const { return m_key.mux == _other.m_key.mux; }\n\tbool operator<(const CombinerKey & _other) const { return m_key.mux < _other.m_key.mux; }"
+        }
+      ]
+    },
+    "GLideN64/src/CombinerKey.cpp": {
+      "sha256": "343333f729a26c33807fdcd0db5df52b7412187338e9d1e62b9aa65a6a356a4d",
+      "changes": [
+        {
+          "old": "bool CombinerKey::operator==(const CombinerKey & _other) const\n{\n\treturn m_key.mux == _other.m_key.mux;\n}\n\nbool CombinerKey::operator<(const CombinerKey & _other) const\n{\n\treturn m_key.mux < _other.m_key.mux;\n}\n\n",
+          "new": ""
+        }
+      ]
+    }
+  }
+}

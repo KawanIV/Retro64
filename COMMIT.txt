@@ -1,8 +1,8 @@
-feat(retro64): implementa primeiras otimizações gráficas na versão 0.1.4
+feat(retro64): otimiza geometria SSE2 e seleção de shaders na versão 0.1.5
 
-- Otimiza a consulta de estados OpenGL frequentes no GLideN64
-- Evita chamadas de função no caminho de atributos de vértice inalterados
-- Reutiliza registros do cache de parâmetros de textura
-- Mantém baseline Next intacto e gera variantes otimizada e instrumentada
-- Adiciona comparação A/B com verificação da revisão e dos hashes
-- Adiciona testes de equivalência de chamadas GL simuladas e documentação
+- Vetoriza a multiplicação de matrizes 4x4 com fallback escalar e autoverificação
+- Otimiza transformações de vértices e clipping utilizando SIMD SSE2
+- Elimina cópias de posições e transformações de iluminação desnecessárias
+- Adiciona cache frontal de combiners com validação de chave e fallback
+- Preserva referência 0.1.4 e disponibiliza builds isolados para geometria e shaders
+- Amplia os testes numéricos, de cache e a comparação A/B com múltiplas variantes

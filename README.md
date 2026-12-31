@@ -1,38 +1,38 @@
-# Retro64 0.1.4 — Primeiras otimizações gráficas experimentais
+# Retro64 0.1.5 — Geometria SIMD e cache de shaders experimental
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Atualização 0.1.4
+## Atualização 0.1.5
 
-Primeiras alterações reais em C++ do GLideN64: consulta direta de estados GL
-frequentes, fast path inline de atributos de vértices e reutilização do registro
-de parâmetros de textura. O código base Mupen64Plus-Next continua intacto.
-O núcleo candidato agora é compilado com patches próprios, sem instrumentação
-por padrão. Não há mudança de resolução, precisão, microcódigos ou frameskip.
+Inclui as otimizações 0.1.4 (provisórias) e acrescenta dois grupos independentes
+de patches: geometria SSE2/iluminação e cache de seleção de shaders. O código
+base Mupen64Plus-Next permanece intacto; é possível reconstruir e comparar
+cada grupo, a referência 0.1.4 e o candidato completo.
 
-Extraia o ZIP na pasta ~/Projetos (o pacote contém a pasta Retro64),
-mesclando com a pasta Retro64 existente sem apagar upstream/, dist/,
-results/ nem sua pasta .git. No Ubuntu com Docker e fontes já instalados:
+Extraia o ZIP em ~/Projetos mesclando com a pasta Retro64 existente.
+Preserve upstream/, dist/, results/ e .git. Com a imagem Docker e os
+fontes já instalados, execute:
 
 ```bash
 bash build.sh --target comparison --jobs 4 --offline
 ```
 
-Se já compilou o baseline Next no mesmo ambiente, pode usar apenas
-`bash build.sh --target optimized --jobs 4 --offline` para economizar tempo.
-Se a imagem ou os fontes estiverem ausentes, retire `--offline` (precisa de rede).
-Para a comparação A/B:
+O comando recompila o Next, a referência 0.1.4 e o candidato 0.1.5.
+Se a imagem ou os fontes estiverem ausentes, retire --offline.
+Benchmark dos três núcleos (cinco rodadas, perfil idêntico):
 
 ```bash
-python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases next-internal-reference retro64-optimized --mode throughput --frames 18000 --warmup 1800 --repeat 5 --timeout 300
+python3 scripts/benchmark.py "../Super Mario 64 (USA).z64" --cases next-internal-reference retro64-014 retro64-optimized --mode throughput --frames 18000 --warmup 1800 --repeat 5 --timeout 300
 ```
 
-Veja [o procedimento detalhado da 0.1.4](docs/OTIMIZACAO_0.1.4.md).
-A [instrumentação 0.1.3](docs/INSTRUMENTACAO_0.1.3.md) segue disponível;
-o documento descreve o comportamento histórico daquela versão.
-O pacote não contém ROMs, binários ou árvores de código upstream completas.
+Para atribuir ganhos a cada grupo, use `bash build.sh --target isolation --jobs 4 --offline`.
+Para comparar os tempos internos com o mesmo nível de instrumentação, use
+`bash build.sh --target diagnostics --jobs 4 --offline`.
+Veja [o procedimento detalhado da 0.1.5](docs/OTIMIZACAO_0.1.5.md).
+A versão 0.1.4 e a instrumentação original estão documentadas historicamente.
+Não há ROMs, binários ou árvores upstream completas no ZIP.
 
 ## 1. Compilar no Windows com Docker Desktop
 
@@ -76,16 +76,20 @@ O lock torna as revisões repetíveis; a imagem Debian bookworm e os pacotes APT
 ainda não estão fixados por digest/snapshot. Não há garantia de builds
 bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e manifesto.
 
-### Saídas esperadas em dist/ (depois de uma compilação bem-sucedida)
+### Saídas esperadas em dist/ (conforme o alvo compilado com sucesso)
 
 | Arquivo | Função |
 |---|---|
 | mupen64plus_next_libretro.so | baseline principal |
 | parallel_n64_libretro.so | baseline alternativo |
-| retro64_libretro.so | candidato otimizado 0.1.4 (sem instrumentação interna) |
+| retro64_libretro.so | candidato completo 0.1.5 (sem instrumentação interna) |
+| retro64_014_libretro.so | referência 0.1.4 recompilada |
+| retro64_geometry_libretro.so | 0.1.4 + somente geometria (isolation) |
+| retro64_shader_libretro.so | 0.1.4 + somente shaders (isolation) |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
 | retro64_instrumented_libretro.so | referência diagnóstica sem otimizações |
-| retro64_optimized_instrumented_libretro.so | variante diagnóstica com otimizações |
+| retro64_014_instrumented_libretro.so | referência 0.1.4 instrumentada |
+| retro64_optimized_instrumented_libretro.so | candidato 0.1.5 instrumentado |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 

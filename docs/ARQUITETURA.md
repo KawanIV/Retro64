@@ -55,3 +55,12 @@ reduzir overhead de estados e texturas, sem desabilitar efeitos.
 A variante candidata é construída da revisão Next fixada com
 optimization/edits.json; a referência permanece sem patches.
 A promoção ao RetroLinux permanece dependente de testes A/B e compatibilidade.
+
+## Decisão ADR-003 — geometria e shaders na 0.1.5
+
+A avaliação 0.1.4 indicou +5,37% na mediana e apenas +1,31% na média
+de ciclos/s, quatro de cinco rodadas favoráveis, com variabilidade e P95 pior.
+As mudanças ficam provisórias. Os patches geometry.json e shader.json são
+independentes e partem do mesmo commit, com a 0.1.4 sempre presente nos
+candidatos. A referência 0.1.4 recompilada separadamente permite atribuir
+ganhos incrementais e rejeitar uma família sem perder a outra.
