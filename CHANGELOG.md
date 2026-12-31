@@ -1,4 +1,16 @@
 # Changelog
+## 0.1.3 — Instrumentação interna — 2026-12-31
+- Fixa as revisões usadas nos benchmarks 0.1.2.
+- Adiciona variante diagnóstica com medição JIT, RSP, GLideN64, VI, texturas e readback.
+- Mantém o baseline e o núcleo Retro64 normal inalterados.
+- Exporta internal.json, resume métricas no CSV e valida os contadores após warmup.
+- Adiciona testes C/C++ e aplica hooks somente sobre preimages SHA-256 exatas.
+- Compilação parcial validada; build completo e execução pendentes no hardware real.
+
+## 0.1.2 — Correção de submódulos
+- Ignora somente gitlinks do ParaLLEl-RSP desativado; preserva as dependências obrigatórias.
+- Build e 32 execuções de benchmark confirmadas pelo idealizador no Ubuntu.
+
 ## 0.1.1 — Fundação experimental — 2026-12-31
 - Decisão provisória: Mupen64Plus-Next como candidato; ParaLLEl-N64 como referência.
 - Bootstrap Git com trava de revisão, scripts Docker Linux/Windows, logs e hashes.

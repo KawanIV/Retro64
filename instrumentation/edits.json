@@ -1,0 +1,173 @@
+{
+  "commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "files": {
+    "Makefile.common": {
+      "sha256": "e79f798a12bb0f8b4384a487388f523c56ba9e7d477700e4a6d8e5885095ffe7",
+      "changes": [
+        {
+          "old": "SOURCES_C += $(LIBRETRO_COMM_DIR)/glsym/rglgen.c",
+          "new": "SOURCES_C += $(LIBRETRO_COMM_DIR)/glsym/rglgen.c\n\nINCFLAGS += -I$(ROOT_DIR)/retro64_instrumentation\nSOURCES_C += $(ROOT_DIR)/retro64_instrumentation/retro64_metrics.c"
+        }
+      ]
+    },
+    "libretro/libretro.c": {
+      "sha256": "3f9c9f9c7b7124369a7a71450e20e8b8738920961d1c57bb786194ad30df7499",
+      "changes": [
+        {
+          "old": "#include <stdio.h>\n",
+          "new": "#include <stdio.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "void retro_init(void)\n{",
+          "new": "void retro_init(void)\n{\n    r64_profile_init();"
+        },
+        {
+          "old": "    deinit_audio_libretro();\n\n    if (perf_cb.perf_log)",
+          "new": "    deinit_audio_libretro();\n    r64_profile_finish();\n\n    if (perf_cb.perf_log)"
+        },
+        {
+          "old": "void retro_run (void)\n{",
+          "new": "void retro_run (void)\n{\n    r64_frame_begin();"
+        },
+        {
+          "old": "    co_switch(game_thread);\n\n    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)",
+          "new": "    R64_MEASURE(R64_EMU_SLICE, co_switch(game_thread));\n\n    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)"
+        },
+        {
+          "old": "        video_cb(NULL, retro_screen_width, retro_screen_height, screen_pitch);\n    }\n}\n\nvoid retro_reset",
+          "new": "        video_cb(NULL, retro_screen_width, retro_screen_height, screen_pitch);\n    }\n    r64_frame_end();\n}\n\nvoid retro_reset"
+        }
+      ]
+    },
+    "mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c": {
+      "sha256": "13c02b16f8dd5a8cb89049a5642de3d82f77975d0359421750dfce134380227b",
+      "changes": [
+        {
+          "old": "#include <stdio.h>\n",
+          "new": "#include <stdio.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "int new_recompile_block(int addr)\n{",
+          "new": "int new_recompile_block(int addr)\n{\n  R64_SCOPE(R64_JIT_COMPILE);"
+        }
+      ]
+    },
+    "mupen64plus-core/src/device/rcp/rsp/rsp_core.c": {
+      "sha256": "8f24582ff64748ac6164f4c468adf7d7d198a968f6c53ad6ff690469fe095b7f",
+      "changes": [
+        {
+          "old": "#include \"rsp_core.h\"\n",
+          "new": "#include \"rsp_core.h\"\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "void do_SP_Task(struct rsp_core* sp)\n{\n    uint32_t save_pc = sp->regs2[SP_PC_REG] & ~0xfff;\n\n    uint32_t sp_delay_time;\n\n    if (sp->mem[0xfc0/4] == 1)\n    {\n        unprotect_framebuffers(&sp->dp->fb);\n\n        //gfx.processDList();\n        sp->regs2[SP_PC_REG] &= 0xfff;\n#if defined(PROFILE)\n        timed_section_start(TIMED_SECTION_GFX);\n#endif\n        rsp.doRspCycles(0xffffffff);\n#if defined(PROFILE)\n        timed_section_end(TIMED_SECTION_GFX);\n#endif\n        sp->regs2[SP_PC_REG] |= save_pc;\n        new_frame();\n\n        if (sp->mi->regs[MI_INTR_REG] & MI_INTR_DP)\n        {\n            sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_DP;\n            if (sp->dp->dpc_regs[DPC_STATUS_REG] & DPC_STATUS_FREEZE) {\n                sp->dp->do_on_unfreeze |= DELAY_DP_INT;\n            } else {\n                cp0_update_count(sp->mi->r4300);\n                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 4000);\n            }\n        }\n        sp_delay_time = 1000;\n\n        protect_framebuffers(&sp->dp->fb);\n    }\n    else if (sp->mem[0xfc0/4] == 2)\n    {\n        //audio.processAList();\n        sp->regs2[SP_PC_REG] &= 0xfff;\n#if defined(PROFILE)\n        timed_section_start(TIMED_SECTION_AUDIO);\n#endif\n        rsp.doRspCycles(0xffffffff);\n#if defined(PROFILE)\n        timed_section_end(TIMED_SECTION_AUDIO);\n#endif\n        sp->regs2[SP_PC_REG] |= save_pc;\n\n        sp_delay_time = 4000;\n    }\n    else\n    {\n        sp->regs2[SP_PC_REG] &= 0xfff;\n        rsp.doRspCycles(0xffffffff);\n        sp->regs2[SP_PC_REG] |= save_pc;\n\n        sp_delay_time = 0;\n    }\n\n    sp->rsp_task_locked = 0;\n    sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;\n    if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0)\n    {\n        sp->rsp_task_locked = 1;\n        sp->mi->r4300->cp0.interrupt_unsafe_state |= INTR_UNSAFE_RSP;\n        sp->mi->regs[MI_INTR_REG] |= MI_INTR_SP;\n    }\n    if (sp->mi->regs[MI_INTR_REG] & MI_INTR_SP)\n    {\n        cp0_update_count(sp->mi->r4300);\n        add_interrupt_event(&sp->mi->r4300->cp0, SP_INT, sp_delay_time);\n        sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_SP;\n    }\n\n    sp->regs[SP_STATUS_REG] &=\n        ~(SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT);\n}\n",
+          "new": "void do_SP_Task(struct rsp_core* sp)\n{\n    uint32_t save_pc = sp->regs2[SP_PC_REG] & ~0xfff;\n\n    uint32_t sp_delay_time;\n\n    if (sp->mem[0xfc0/4] == 1)\n    {\n        unprotect_framebuffers(&sp->dp->fb);\n\n        //gfx.processDList();\n        sp->regs2[SP_PC_REG] &= 0xfff;\n#if defined(PROFILE)\n        timed_section_start(TIMED_SECTION_GFX);\n#endif\n        R64_MEASURE(R64_RSP_GFX, rsp.doRspCycles(0xffffffff));\n#if defined(PROFILE)\n        timed_section_end(TIMED_SECTION_GFX);\n#endif\n        sp->regs2[SP_PC_REG] |= save_pc;\n        new_frame();\n\n        if (sp->mi->regs[MI_INTR_REG] & MI_INTR_DP)\n        {\n            sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_DP;\n            if (sp->dp->dpc_regs[DPC_STATUS_REG] & DPC_STATUS_FREEZE) {\n                sp->dp->do_on_unfreeze |= DELAY_DP_INT;\n            } else {\n                cp0_update_count(sp->mi->r4300);\n                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 4000);\n            }\n        }\n        sp_delay_time = 1000;\n\n        protect_framebuffers(&sp->dp->fb);\n    }\n    else if (sp->mem[0xfc0/4] == 2)\n    {\n        //audio.processAList();\n        sp->regs2[SP_PC_REG] &= 0xfff;\n#if defined(PROFILE)\n        timed_section_start(TIMED_SECTION_AUDIO);\n#endif\n        R64_MEASURE(R64_RSP_AUDIO, rsp.doRspCycles(0xffffffff));\n#if defined(PROFILE)\n        timed_section_end(TIMED_SECTION_AUDIO);\n#endif\n        sp->regs2[SP_PC_REG] |= save_pc;\n\n        sp_delay_time = 4000;\n    }\n    else\n    {\n        sp->regs2[SP_PC_REG] &= 0xfff;\n        R64_MEASURE(R64_RSP_OTHER, rsp.doRspCycles(0xffffffff));\n        sp->regs2[SP_PC_REG] |= save_pc;\n\n        sp_delay_time = 0;\n    }\n\n    sp->rsp_task_locked = 0;\n    sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;\n    if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0)\n    {\n        sp->rsp_task_locked = 1;\n        sp->mi->r4300->cp0.interrupt_unsafe_state |= INTR_UNSAFE_RSP;\n        sp->mi->regs[MI_INTR_REG] |= MI_INTR_SP;\n    }\n    if (sp->mi->regs[MI_INTR_REG] & MI_INTR_SP)\n    {\n        cp0_update_count(sp->mi->r4300);\n        add_interrupt_event(&sp->mi->r4300->cp0, SP_INT, sp_delay_time);\n        sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_SP;\n    }\n\n    sp->regs[SP_STATUS_REG] &=\n        ~(SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT);\n}\n"
+        }
+      ]
+    },
+    "GLideN64/src/RSP.cpp": {
+      "sha256": "5b67d118e26635b70d3cf4427edb785f6252ae2489046d2c3dbdac5afb3d6041",
+      "changes": [
+        {
+          "old": "#include <algorithm>\n",
+          "new": "#include <algorithm>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "void RSP_ProcessDList()\n{",
+          "new": "void RSP_ProcessDList()\n{\n\tR64_SCOPE(R64_GL_DISPLAY_LIST);"
+        }
+      ]
+    },
+    "GLideN64/src/RDP.cpp": {
+      "sha256": "ab7db6631d57ee031e330aca8f3a3b99e8d1e9acb153fad1d6ccfb687cc2dc00",
+      "changes": [
+        {
+          "old": "#include <assert.h>\n",
+          "new": "#include <assert.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "void RDP_ProcessRDPList()\n{",
+          "new": "void RDP_ProcessRDPList()\n{\n\tR64_SCOPE(R64_GL_RDP_LIST);"
+        }
+      ]
+    },
+    "GLideN64/src/VI.cpp": {
+      "sha256": "50fb8a8b18387b978d54510d0debae1fa276c6f4fef7b2d382ae80538da29bb6",
+      "changes": [
+        {
+          "old": "#include \"GLideN64.h\"\n",
+          "new": "#include \"GLideN64.h\"\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "void VI_UpdateScreen()\n{",
+          "new": "void VI_UpdateScreen()\n{\n\tR64_SCOPE(R64_GL_VI);"
+        }
+      ]
+    },
+    "GLideN64/src/Textures.cpp": {
+      "sha256": "35c96380b89cc1a911f3ac5f22925bd95d7486fbe59f32887f8fb125f42f3bdd",
+      "changes": [
+        {
+          "old": "#include <assert.h>\n",
+          "new": "#include <assert.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "void TextureCache::update(u32 _t)\n{\n\tconst gDPTile * pTile = gSP.textureTile[_t];\n\tswitch (pTile->textureMode) {\n\tcase TEXTUREMODE_BGIMAGE:\n\t\t_updateBackground();\n\t\treturn;\n\tcase TEXTUREMODE_FRAMEBUFFER:\n\t\tFrameBuffer_ActivateBufferTexture( _t, pTile->frameBufferAddress );\n\t\treturn;\n\tcase TEXTUREMODE_FRAMEBUFFER_BG:\n\t\tFrameBuffer_ActivateBufferTextureBG( _t, pTile->frameBufferAddress );\n\t\treturn;\n\t}\n\n\tif (_t == 1 && needReplaceTex1ByTex0()) {\n\t\tcurrent[1] = current[0];\n\t\tif (current[1] != nullptr) {\n\t\t\tactivateTexture(1, current[1]);\n\t\t\treturn;\n\t\t}\n\t}\n\n\tif (gSP.texture.tile == 7 &&\n\t\t_t == 0 &&\n\t\tgSP.textureTile[0] == gDP.loadTile &&\n\t\tgDP.loadTile->loadType == LOADTYPE_BLOCK &&\n\t\tgSP.textureTile[0]->tmem == gSP.textureTile[1]->tmem) {\n\t\tgSP.textureTile[0] = gSP.textureTile[1];\n\t\tpTile = gSP.textureTile[_t];\n\t}\n\n\tTileSizes sizes;\n\t_calcTileSizes(_t, sizes, gDP.loadTile);\n\tTextureParams params;\n\tconst u32 texLevel = _t == 0 ? 0U : gSP.texture.level;\n\tparams.flags = pTile->masks\t|\n\t\t(pTile->maskt   << 4)\t|\n\t\t(pTile->mirrors << 8)\t|\n\t\t(pTile->mirrort << 9)\t|\n\t\t(pTile->clamps << 10)\t|\n\t\t(pTile->clampt << 11)\t|\n\t\t(pTile->size   << 12)\t|\n\t\t(pTile->format << 14)\t|\n\t\t(gDP.otherMode.textureLUT << 17) |\n\t\t(texLevel << 19);\n\tparams.width = sizes.width;\n\tparams.height = sizes.height;\n\n\tconst u64 crc = _calculateCRC(_t, params, sizes.bytes);\n\n\tif (current[_t] != nullptr && current[_t]->crc == crc) {\n\t\tactivateTexture(_t, current[_t]);\n\t\treturn;\n\t}\n\n\tTexture_Locations::iterator locations_iter = m_lruTextureLocations.find(crc);\n\tif (locations_iter != m_lruTextureLocations.end()) {\n\t\tTextures::iterator iter = locations_iter->second;\n\t\tCachedTexture & currentTex = *iter;\n\n\t\tif (currentTex.width == sizes.width && currentTex.height == sizes.height) {\n\t\t\tm_textures.splice(m_textures.begin(), m_textures, iter);\n\n\t\t\tassert(currentTex.format == pTile->format);\n\t\t\tassert(currentTex.size == pTile->size);\n\n\t\t\tactivateTexture(_t, &currentTex);\n\t\t\tm_hits++;\n\t\t\treturn;\n\t\t}\n\n\t\tif (currentTex.bHDTexture)\n\t\t\tm_hdTexCacheSize -= currentTex.textureBytes;\n\t\tgfxContext.deleteTexture(currentTex.name);\n\t\tm_lruTextureLocations.erase(locations_iter);\n\t\tm_textures.erase(iter);\n\t}\n\n\tm_misses++;\n\n\tCachedTexture * pCurrent = _addTexture(crc);\n\n\tpCurrent->address = gDP.loadInfo[pTile->tmem].texAddress;\n\n\tpCurrent->format = pTile->format;\n\tpCurrent->size = pTile->size;\n\n\tpCurrent->width = sizes.width;\n\tpCurrent->height = sizes.height;\n\n\tpCurrent->clampWidth = sizes.clampWidth;\n\tpCurrent->clampHeight = sizes.clampHeight;\n\n\tpCurrent->palette = pTile->palette;\n/*\tpCurrent->fulS = gSP.textureTile[t]->fulS;\n\tpCurrent->fulT = gSP.textureTile[t]->fulT;\n\tpCurrent->ulS = gSP.textureTile[t]->ulS;\n\tpCurrent->ulT = gSP.textureTile[t]->ulT;\n\tpCurrent->lrS = gSP.textureTile[t]->lrS;\n\tpCurrent->lrT = gSP.textureTile[t]->lrT;*/\n\tpCurrent->maskS = pTile->masks;\n\tpCurrent->maskT = pTile->maskt;\n\tpCurrent->mirrorS = pTile->mirrors;\n\tpCurrent->mirrorT = pTile->mirrort;\n\tpCurrent->clampS = pTile->clamps;\n\tpCurrent->clampT = pTile->clampt;\n\tpCurrent->line = pTile->line;\n\tpCurrent->tMem = pTile->tmem;\n\tpCurrent->frameBufferTexture = CachedTexture::fbNone;\n\n\tpCurrent->scaleS = 1.0f / (pCurrent->maskS ? f32(pow2(pCurrent->width)) : f32(pCurrent->width));\n\tpCurrent->scaleT = 1.0f / (pCurrent->maskT ? f32(pow2(pCurrent->height)) : f32(pCurrent->height));\n\n\tpCurrent->hdRatioS = 1.0f;\n\tpCurrent->hdRatioT = 1.0f;\n\n\tpCurrent->offsetS = 0.0f;\n\tpCurrent->offsetT = 0.0f;\n\n\tif (config.generalEmulation.enableInaccurateTextureCoordinates) {\n\t\t_loadFast(_t, pCurrent);\n\t} else {\n\t\t_loadAccurate(_t, pCurrent);\n\t}\n\tactivateTexture( _t, pCurrent );\n\n\tcurrent[_t] = pCurrent;\n}\n",
+          "new": "void TextureCache::update(u32 _t)\n{\n\tR64_SCOPE(R64_TEXTURE_UPDATE);\n\tconst gDPTile * pTile = gSP.textureTile[_t];\n\tswitch (pTile->textureMode) {\n\tcase TEXTUREMODE_BGIMAGE:\n\t\t_updateBackground();\n\t\treturn;\n\tcase TEXTUREMODE_FRAMEBUFFER:\n\t\tFrameBuffer_ActivateBufferTexture( _t, pTile->frameBufferAddress );\n\t\treturn;\n\tcase TEXTUREMODE_FRAMEBUFFER_BG:\n\t\tFrameBuffer_ActivateBufferTextureBG( _t, pTile->frameBufferAddress );\n\t\treturn;\n\t}\n\n\tif (_t == 1 && needReplaceTex1ByTex0()) {\n\t\tcurrent[1] = current[0];\n\t\tif (current[1] != nullptr) {\n\t\t\tactivateTexture(1, current[1]);\n\t\t\treturn;\n\t\t}\n\t}\n\n\tif (gSP.texture.tile == 7 &&\n\t\t_t == 0 &&\n\t\tgSP.textureTile[0] == gDP.loadTile &&\n\t\tgDP.loadTile->loadType == LOADTYPE_BLOCK &&\n\t\tgSP.textureTile[0]->tmem == gSP.textureTile[1]->tmem) {\n\t\tgSP.textureTile[0] = gSP.textureTile[1];\n\t\tpTile = gSP.textureTile[_t];\n\t}\n\n\tTileSizes sizes;\n\t_calcTileSizes(_t, sizes, gDP.loadTile);\n\tTextureParams params;\n\tconst u32 texLevel = _t == 0 ? 0U : gSP.texture.level;\n\tparams.flags = pTile->masks\t|\n\t\t(pTile->maskt   << 4)\t|\n\t\t(pTile->mirrors << 8)\t|\n\t\t(pTile->mirrort << 9)\t|\n\t\t(pTile->clamps << 10)\t|\n\t\t(pTile->clampt << 11)\t|\n\t\t(pTile->size   << 12)\t|\n\t\t(pTile->format << 14)\t|\n\t\t(gDP.otherMode.textureLUT << 17) |\n\t\t(texLevel << 19);\n\tparams.width = sizes.width;\n\tparams.height = sizes.height;\n\n\tconst u64 crc = [&]() -> u64 { R64_SCOPE(R64_TEXTURE_CRC); return _calculateCRC(_t, params, sizes.bytes); }();\n\n\tif (current[_t] != nullptr && current[_t]->crc == crc) {\n\t\tr64_event_add(R64_TEXTURE_CURRENT_HIT);\n\t\tactivateTexture(_t, current[_t]);\n\t\treturn;\n\t}\n\n\tTexture_Locations::iterator locations_iter = m_lruTextureLocations.find(crc);\n\tif (locations_iter != m_lruTextureLocations.end()) {\n\t\tTextures::iterator iter = locations_iter->second;\n\t\tCachedTexture & currentTex = *iter;\n\n\t\tif (currentTex.width == sizes.width && currentTex.height == sizes.height) {\n\t\t\tm_textures.splice(m_textures.begin(), m_textures, iter);\n\n\t\t\tassert(currentTex.format == pTile->format);\n\t\t\tassert(currentTex.size == pTile->size);\n\n\t\t\tactivateTexture(_t, &currentTex);\n\t\t\tm_hits++;\n\t\t\tr64_event_add(R64_TEXTURE_LRU_HIT);\n\t\t\treturn;\n\t\t}\n\n\t\tif (currentTex.bHDTexture)\n\t\t\tm_hdTexCacheSize -= currentTex.textureBytes;\n\t\tgfxContext.deleteTexture(currentTex.name);\n\t\tm_lruTextureLocations.erase(locations_iter);\n\t\tm_textures.erase(iter);\n\t}\n\n\tm_misses++;\n\tr64_event_add(R64_TEXTURE_MISS);\n\n\tCachedTexture * pCurrent = _addTexture(crc);\n\n\tpCurrent->address = gDP.loadInfo[pTile->tmem].texAddress;\n\n\tpCurrent->format = pTile->format;\n\tpCurrent->size = pTile->size;\n\n\tpCurrent->width = sizes.width;\n\tpCurrent->height = sizes.height;\n\n\tpCurrent->clampWidth = sizes.clampWidth;\n\tpCurrent->clampHeight = sizes.clampHeight;\n\n\tpCurrent->palette = pTile->palette;\n/*\tpCurrent->fulS = gSP.textureTile[t]->fulS;\n\tpCurrent->fulT = gSP.textureTile[t]->fulT;\n\tpCurrent->ulS = gSP.textureTile[t]->ulS;\n\tpCurrent->ulT = gSP.textureTile[t]->ulT;\n\tpCurrent->lrS = gSP.textureTile[t]->lrS;\n\tpCurrent->lrT = gSP.textureTile[t]->lrT;*/\n\tpCurrent->maskS = pTile->masks;\n\tpCurrent->maskT = pTile->maskt;\n\tpCurrent->mirrorS = pTile->mirrors;\n\tpCurrent->mirrorT = pTile->mirrort;\n\tpCurrent->clampS = pTile->clamps;\n\tpCurrent->clampT = pTile->clampt;\n\tpCurrent->line = pTile->line;\n\tpCurrent->tMem = pTile->tmem;\n\tpCurrent->frameBufferTexture = CachedTexture::fbNone;\n\n\tpCurrent->scaleS = 1.0f / (pCurrent->maskS ? f32(pow2(pCurrent->width)) : f32(pCurrent->width));\n\tpCurrent->scaleT = 1.0f / (pCurrent->maskT ? f32(pow2(pCurrent->height)) : f32(pCurrent->height));\n\n\tpCurrent->hdRatioS = 1.0f;\n\tpCurrent->hdRatioT = 1.0f;\n\n\tpCurrent->offsetS = 0.0f;\n\tpCurrent->offsetT = 0.0f;\n\n\tif (config.generalEmulation.enableInaccurateTextureCoordinates) {\n\t\t_loadFast(_t, pCurrent);\n\t} else {\n\t\t_loadAccurate(_t, pCurrent);\n\t}\n\tactivateTexture( _t, pCurrent );\n\n\tcurrent[_t] = pCurrent;\n}\n"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithReadPixels.cpp": {
+      "sha256": "0b9fcd29cae3afe5a099d412b1ceaa117f96badef0df04cd8d79ce163ca7d51c",
+      "changes": [
+        {
+          "old": "#include <Graphics/Context.h>\n",
+          "new": "#include <Graphics/Context.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "ColorBufferReaderWithReadPixels::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{",
+          "new": "ColorBufferReaderWithReadPixels::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{\n\tR64_SCOPE(R64_COLOR_READBACK);"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithPixelBuffer.cpp": {
+      "sha256": "5552f00732160f8e90d85392407f91c52add447b03413834c9670fef140bbcc1",
+      "changes": [
+        {
+          "old": "#include <Config.h>\n",
+          "new": "#include <Config.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "ColorBufferReaderWithPixelBuffer::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{",
+          "new": "ColorBufferReaderWithPixelBuffer::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{\n\tR64_SCOPE(R64_COLOR_READBACK);"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithBufferStorage.cpp": {
+      "sha256": "1eaf07b8c8aabfe6c6f077b9431a1c973f6f46084f0a069277386e0e46007cfe",
+      "changes": [
+        {
+          "old": "#include <Config.h>\n",
+          "new": "#include <Config.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "ColorBufferReaderWithBufferStorage::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{",
+          "new": "ColorBufferReaderWithBufferStorage::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{\n\tR64_SCOPE(R64_COLOR_READBACK);"
+        }
+      ]
+    },
+    "GLideN64/src/Graphics/OpenGLContext/opengl_ColorBufferReaderWithEGLImage.cpp": {
+      "sha256": "337ef33379e23239063c7b581bfab9896fa126f189d35159aa775e23607d9672",
+      "changes": [
+        {
+          "old": "#include <GBI.h>\n",
+          "new": "#include <GBI.h>\n#include \"retro64_metrics.h\"\n"
+        },
+        {
+          "old": "ColorBufferReaderWithEGLImage::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{",
+          "new": "ColorBufferReaderWithEGLImage::_readPixels(const ReadColorBufferParams& _params, u32& _heightOffset,\n\tu32& _stride)\n{\n\tR64_SCOPE(R64_COLOR_READBACK);"
+        }
+      ]
+    }
+  }
+}

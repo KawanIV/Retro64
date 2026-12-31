@@ -1,24 +1,28 @@
-# Retro64 0.1.1 — Fundação experimental
+# Retro64 0.1.3 — Instrumentação interna experimental
 
 **Idealizador:** Kawan Machado  
 **Objetivo:** núcleo Libretro especializado em computadores antigos, desenvolvido
 em paralelo ao RetroLinux.
 
-## Estado real desta entrega
+## Atualização 0.1.3
 
-- A infraestrutura e o perfilador C foram implementados e testados contra um
-  núcleo sintético de teste. Nenhuma ROM é necessária para esses testes.
-- O Mupen64Plus-Next é o candidato principal. O ParaLLEl-N64 é a referência
-  alternativa para drivers e GPUs legados.
-- GitHub não estava acessível pela interface de compilação durante a preparação.
-  Não foi possível baixar, compilar ou executar os dois emuladores reais aqui.
-- O ZIP contém a infraestrutura original, não os fontes upstream, não inclui ROMs
-  nem um núcleo N64 funcional pré-compilado.
-- A primeira compilação local gera `retro64_libretro.so` como cópia byte a byte
-  do Mupen64Plus-Next. Isso é proposital: ainda não existe uma melhoria no
-  emulador em si. O nome interno continua Mupen64Plus-Next.
-- O perfilador de diagnóstico não é o emulador. Não o selecione diretamente
-  para jogar nem o instale como núcleo padrão do RetroLinux.
+A compilação e os benchmarks foram validados no Ubuntu do idealizador na
+0.1.2. A 0.1.3 fixa a revisão exata dos dois emuladores, mantém a correção dos
+submódulos opcionais e introduz um núcleo separado, instrumentado internamente.
+O núcleo normal continua idêntico ao baseline. Ainda não há otimizações de
+emulação; medir e validar os gargalos é o objetivo desta versão.
+
+Para atualizar a pasta existente: extraia este ZIP sobre ela, sem apagar
+upstream/, dist/ e results/. Execute:
+
+```bash
+bash build.sh --target instrumented --jobs 4
+```
+
+Consulte [o procedimento completo e as métricas da 0.1.3](docs/INSTRUMENTACAO_0.1.3.md).
+
+A compilação completa inicial ainda requer GitHub e internet. Os fontes
+upstream e jogos não são distribuídos no ZIP, somente patches e infraestrutura.
 
 ## 1. Compilar no Windows com Docker Desktop
 
@@ -47,8 +51,8 @@ já instaladas (consulte docker/Dockerfile):
 bash build.sh --native --jobs 2
 ```
 
-A primeira compilação cria `sources.lock.json` com hashes Git dos commits e
-submódulos. Guarde esse arquivo em controle de versão. O script não atualiza a
+Esta versão inclui `sources.lock.json` com as revisões exatas validadas.
+Guarde esse arquivo em controle de versão. O script não atualiza a
 base automaticamente. Não desabilita verificação TLS. Após a compilação completa,
 a imagem e fontes locais permitem recompilar offline:
 ```powershell
@@ -70,6 +74,7 @@ bit-a-bit reproduzíveis entre ambientes diferentes. Guarde também os logs e ma
 | parallel_n64_libretro.so | baseline alternativo |
 | retro64_libretro.so | candidato inicial, idêntico à baseline Next |
 | retro64_profiler_libretro.so | proxy Libretro para medições |
+| retro64_instrumented_libretro.so | variante diagnóstica 0.1.3 |
 | build-manifest.json | hashes SHA-256, commits, compilador e opções |
 | next_build.log / parallel_build.log | logs completos |
 

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from instrument import apply_to, MANIFEST as INSTRUMENTATION_MANIFEST
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -151,12 +152,9 @@ def check_core(path):
         raise RuntimeError(f"Missing ABI exports: {required - names}")
 
 
-def build_core(name, jobs, lock, offline):
-    spec = SOURCES[name]
-    path = source_for(name, lock, offline)
-    opts = ["platform=unix", *spec["flags"]]
+def compile_core(path, spec, opts, jobs, log_name):
     run(["make", "clean", *opts], cwd=path)
-    log_path = DIST / f"{name}_build.log"
+    log_path = DIST / f"{log_name}_build.log"
     command = ["make", f"-j{jobs}", *opts]
     print("+", " ".join(command), f"(log: {log_path})", flush=True)
     with log_path.open("w") as log:
@@ -175,6 +173,14 @@ def build_core(name, jobs, lock, offline):
             raise RuntimeError(f"Core output not uniquely identified: {matches}")
         binary = matches[0]
     check_core(binary)
+    return binary
+
+
+def build_core(name, jobs, lock, offline):
+    spec = SOURCES[name]
+    path = source_for(name, lock, offline)
+    opts = ["platform=unix", *spec["flags"]]
+    binary = compile_core(path, spec, opts, jobs, name)
     baseline = DIST / spec["binary"]
     shutil.copy2(binary, baseline)
     if name == "next":
@@ -184,10 +190,37 @@ def build_core(name, jobs, lock, offline):
             "make_args": opts, "binary": baseline.name}
 
 
+def build_instrumented(jobs, lock, offline):
+    spec = SOURCES["next"]
+    source = source_for("next", lock, offline)
+    commit = lock["next"]["commit"]
+    patch = json.loads(INSTRUMENTATION_MANIFEST.read_text())
+    if commit != patch["commit"]:
+        raise RuntimeError("Instrumented build requires the exact baseline revision: "
+                           + patch["commit"])
+    if lock["next"]["submodules"]:
+        raise RuntimeError("Instrumented export expects no initialized required submodules.")
+    with tempfile.TemporaryDirectory(prefix="retro64-instrumented-", dir=UPSTREAM) as tmp:
+        tmp = Path(tmp)
+        tree = tmp / "source"
+        tree.mkdir()
+        archive = tmp / "source.tar"
+        run(["git", "archive", "--format=tar", "-o", str(archive), commit], cwd=source)
+        run(["tar", "-xf", str(archive), "-C", str(tree)])
+        apply_to(tree, commit)
+        opts = ["platform=unix", *spec["flags"], "GIT_VERSION=" + commit[:7]]
+        binary = compile_core(tree, spec, opts, jobs, "instrumented")
+        dest = DIST / "retro64_instrumented_libretro.so"
+        shutil.copy2(binary, dest)
+        return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
+                "binary": dest.name, "patch_sha256": sha256(INSTRUMENTATION_MANIFEST)}
+
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--jobs", type=int, default=2)
-    p.add_argument("--target", choices=["all", "next", "parallel", "profiler"], default="all")
+    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "instrumented"], default="all")
     p.add_argument("--offline", action="store_true")
     a = p.parse_args()
     if not 1 <= a.jobs <= 128:
@@ -203,13 +236,15 @@ def main():
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     manifest["profiler_sha256"] = sha256(DIST / "retro64_profiler_libretro.so")
     manifest["compiler"] = run(["gcc", "--version"], capture=True).splitlines()[0]
-    names = ["next", "parallel"] if a.target == "all" else ([] if a.target == "profiler" else [a.target])
+    names = ["next", "parallel"] if a.target == "all" else ([] if a.target in {"profiler", "instrumented"} else [a.target])
     for name in names:
         manifest[name] = build_core(name, a.jobs, lock, a.offline)
         if name == "next":
             manifest["retro64"] = {"sha256": sha256(DIST / "retro64_libretro.so"),
                                   "identical_to": manifest[name]["binary"]}
         write_json(manifest_path, manifest)
+    if a.target in {"all", "instrumented"}:
+        manifest["instrumented"] = build_instrumented(a.jobs, lock, a.offline)
     write_json(manifest_path, manifest)
     print("Build complete:", DIST)
 

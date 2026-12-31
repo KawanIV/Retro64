@@ -23,6 +23,8 @@ DIST = ROOT / "dist"
 CASES = {
     "next": ("mupen64plus_next_libretro.so", "next.opt"),
     "retro64": ("retro64_libretro.so", "next.opt"),
+    "next-internal-reference": ("mupen64plus_next_libretro.so", "next-internal.opt"),
+    "retro64-instrumented": ("retro64_instrumented_libretro.so", "next-internal.opt"),
     "parallel-glide64": ("parallel_n64_libretro.so", "parallel-glide64.opt"),
     "parallel-rice": ("parallel_n64_libretro.so", "parallel-rice.opt"),
 }
@@ -80,6 +82,37 @@ def summarize_trace(path, warmup, expected):
         "audio_frames_requested": audio_req, "audio_frames_accepted": audio_acc,
         "audio_batch_shortfall_frames": audio_req - audio_acc,
     }
+
+
+def summarize_internal(path, warmup, frames):
+    data = json.loads(path.read_text())
+    if (data.get("schema") != 1 or data.get("warmup") != warmup or
+            data.get("total_runs") != frames or data.get("measured_runs") != frames-warmup):
+        raise ValueError("Internal profile has invalid frame counts or schema.")
+    stages, events = data["stages"], data["events"]
+    expected = {"emu_slice", "jit_compile", "rsp_graphics", "rsp_audio", "rsp_other",
+                "gl_display_list", "gl_rdp_list", "gl_vi", "texture_update",
+                "texture_crc", "color_readback"}
+    if set(stages) != expected or set(events) != {"texture_current_hit", "texture_lru_hit", "texture_miss"}:
+        raise ValueError("Internal profile missing required stages/events.")
+    if stages["emu_slice"]["calls"] != frames-warmup:
+        raise ValueError("Internal emulation slice count differs from expected.")
+    result = {}
+    for stage, values in stages.items():
+        calls, ns, max_ns = (values[k] for k in ("calls", "total_ns", "max_ns"))
+        if any(type(v) is not int or v < 0 for v in (calls, ns, max_ns)) or max_ns > ns:
+            raise ValueError(f"Invalid internal stage: {stage}")
+        result[f"internal_{stage}_calls"] = calls
+        result[f"internal_{stage}_total_ms"] = ns/1e6
+        result[f"internal_{stage}_ms_per_run"] = ns/1e6/(frames-warmup)
+    if any(type(v) is not int or v < 0 for v in events.values()):
+        raise ValueError("Invalid internal events.")
+    result.update({f"internal_{k}":v for k,v in events.items()})
+    hits = events["texture_current_hit"] + events["texture_lru_hit"]
+    lookups = hits + events["texture_miss"]
+    result["internal_texture_lookup_hit_percent"] = hits/lookups*100 if lookups else None
+    return result
+
 
 
 def write_config(path, options):
@@ -159,6 +192,11 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         env.update(RETRO64_TARGET_CORE=str(core), RETRO64_PROFILE_OUT=str(trace),
                    XDG_CONFIG_HOME=str(private / "config"), XDG_CACHE_HOME=str(private / "cache"),
                    XDG_DATA_HOME=str(private / "data"))
+        env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
+        env.pop("RETRO64_INTERNAL_WARMUP", None)
+        if label == "retro64-instrumented":
+            env["RETRO64_INTERNAL_PROFILE_OUT"] = str(folder / "internal.json")
+            env["RETRO64_INTERNAL_WARMUP"] = str(a.warmup)
         cmd = [retroarch, "--verbose", "--config", str(private / "retroarch.cfg"),
                "--max-frames", str(a.frames), "-L", str(proxy), str(rom)]
         result["requested_frames"] = a.frames
@@ -192,6 +230,8 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
         if p.returncode == 0 and "error" not in result:
             try:
                 result.update(summarize_trace(trace, a.warmup, a.frames))
+                if label == "retro64-instrumented":
+                    result.update(summarize_internal(folder / "internal.json", a.warmup, a.frames))
                 result["status"] = "measured_pending_visual_validation"
             except (OSError, ValueError, KeyError) as e:
                 result["error"] = str(e)

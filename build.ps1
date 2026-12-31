@@ -2,7 +2,7 @@
 param(
     [ValidateRange(1,128)][int]$Jobs = 2,
     [switch]$Offline,
-    [ValidateSet("all","next","parallel","profiler")][string]$Target = "all"
+    [ValidateSet("all","next","parallel","profiler","instrumented")][string]$Target = "all"
 )
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot
