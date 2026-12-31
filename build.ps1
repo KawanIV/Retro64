@@ -1,0 +1,19 @@
+[CmdletBinding()]
+param(
+    [ValidateRange(1,128)][int]$Jobs = 2,
+    [switch]$Offline,
+    [ValidateSet("all","next","parallel","profiler")][string]$Target = "all"
+)
+$ErrorActionPreference = "Stop"
+Push-Location $PSScriptRoot
+try {
+    if ($Offline) { docker image inspect retro64-build:0.1.1 | Out-Null }
+    else { docker build --platform linux/amd64 -f docker/Dockerfile -t retro64-build:0.1.1 . }
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao preparar imagem Docker" }
+    $root = (Get-Location).Path
+    $buildArgs = @("--jobs", "$Jobs", "--target", $Target)
+    $networkArgs = @()
+    if ($Offline) { $buildArgs += "--offline"; $networkArgs = @("--network", "none") }
+    docker run --rm @networkArgs --platform linux/amd64 -e HOME=/tmp -v "${root}:/project" retro64-build:0.1.1 python3 scripts/build.py @buildArgs
+    if ($LASTEXITCODE -ne 0) { throw "Falha na compilação Retro64 ($LASTEXITCODE)" }
+} finally { Pop-Location }

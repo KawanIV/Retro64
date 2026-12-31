@@ -1,0 +1,6 @@
+.git
+upstream/
+dist/
+results/
+roms/
+**/__pycache__/

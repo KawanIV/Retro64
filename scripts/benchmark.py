@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Compare N64 cores via RetroArch and the Retro64 Libretro timing proxy."""
+import argparse
+import csv
+import datetime
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import resource
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from hardware import collect
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+CASES = {
+    "next": ("mupen64plus_next_libretro.so", "next.opt"),
+    "retro64": ("retro64_libretro.so", "next.opt"),
+    "parallel-glide64": ("parallel_n64_libretro.so", "parallel-glide64.opt"),
+    "parallel-rice": ("parallel_n64_libretro.so", "parallel-rice.opt"),
+}
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def percentile(values, p):
+    """Linear interpolation between order statistics."""
+    values = sorted(values)
+    idx = (len(values) - 1) * p
+    lo, hi = math.floor(idx), math.ceil(idx)
+    return values[lo] + (values[hi] - values[lo]) * (idx - lo)
+
+
+def summarize_trace(path, warmup, expected):
+    with path.open() as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != expected:
+        raise ValueError(f"Expected {expected} retro_run calls, got {len(rows)}. "
+                         "Incomplete or frontend frame count differs; investigate trace.")
+    if [int(r["run"]) for r in rows] != list(range(1, len(rows) + 1)):
+        raise ValueError("Non-contiguous run sequence.")
+    rows = rows[warmup:]
+    if len(rows) < 2:
+        raise ValueError("At least two post-warmup runs required.")
+    start = [int(r["start_ns"]) for r in rows]
+    intervals = [(b - a) / 1e6 for a, b in zip(start, start[1:])]
+    durations = [int(r["duration_ns"]) / 1e6 for r in rows]
+    if min(intervals) <= 0 or min(durations) < 0:
+        raise ValueError("Invalid timing data.")
+    seconds = (start[-1] - start[0]) / 1e9
+    rate = (len(rows) - 1) / seconds
+    fps_values = {float(r["nominal_fps"]) for r in rows}
+    nominal = next(iter(fps_values)) if len(fps_values) == 1 else 0
+    audio_req = sum(int(r["audio_requested"]) for r in rows)
+    audio_acc = sum(int(r["audio_accepted"]) for r in rows)
+    return {
+        "measured_runs": len(rows), "measurement_seconds": seconds,
+        "retro_run_hz": rate,
+        "nominal_core_hz": nominal if math.isfinite(nominal) and nominal > 0 else None,
+        "estimated_speed_percent": rate / nominal * 100 if math.isfinite(nominal) and nominal > 0 else None,
+        "run_ms_mean": statistics.mean(durations),
+        "run_ms_p50": percentile(durations, .5),
+        "run_ms_p95": percentile(durations, .95),
+        "run_ms_p99": percentile(durations, .99),
+        "interval_ms_mean": statistics.mean(intervals),
+        "interval_ms_p95": percentile(intervals, .95),
+        "interval_ms_p99": percentile(intervals, .99),
+        "video_nonnull_callbacks": sum(int(r["video_nonnull"]) for r in rows),
+        "video_null_callbacks": sum(int(r["video_null"]) for r in rows),
+        "audio_frames_requested": audio_req, "audio_frames_accepted": audio_acc,
+        "audio_batch_shortfall_frames": audio_req - audio_acc,
+    }
+
+
+def write_config(path, options):
+    # RetroArch string configuration. These generated paths contain no quotes.
+    with path.open("w") as f:
+        for k, v in options.items():
+            value = str(v)
+            if any(c in value for c in ('"', "\n", "\r")):
+                raise ValueError(f"Unsafe config string for {k}")
+            f.write(f'{k} = "{value}"\n')
+
+
+def process_peak_kib(pid):
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def terminate(p):
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
+    except ProcessLookupError:
+        pass
+
+
+def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
+    folder = output / f"{repetition:02d}-{label}"
+    folder.mkdir()
+    trace = folder / "trace.csv"
+    shutil.copy2(profile, folder / "requested-core-options.opt")
+    result = {"case": label, "repeat": repetition, "mode": a.mode,
+              "core_sha256": digest(core), "profile_sha256": digest(profile), "status": "failed"}
+    with tempfile.TemporaryDirectory(prefix="retro64-bench-") as tmp:
+        private = Path(tmp)
+        # The ROM and generated saves stay outside results, and never alter original saves.
+        rom = private / ("content" + a.rom.suffix.lower())
+        shutil.copyfile(a.rom, rom)
+        # The requested profile is retained in results; effective settings require log/manual review.
+        options = private / "core.opt"
+        shutil.copy2(profile, options)
+        for name in ("saves", "states", "system", "config", "cache", "data"):
+            (private / name).mkdir()
+        realtime = a.mode == "realtime"
+        cfg = {
+            "video_driver": a.video_driver,
+            "video_fullscreen": "false", "video_windowed_fullscreen": "false",
+            "video_scale": "1.0", "video_vsync": "true" if realtime else "false",
+            "audio_sync": "true" if realtime else "false",
+            "audio_rate_control": "true" if realtime else "false",
+            "video_threaded": "false", "video_shader_enable": "false",
+            "rewind_enable": "false", "run_ahead_enabled": "false",
+            "cheevos_enable": "false", "netplay_enable": "false",
+            "pause_nonactive": "false", "savestate_auto_load": "false",
+            "savestate_auto_save": "false", "config_save_on_exit": "false",
+            "auto_overrides_enable": "false", "auto_remaps_enable": "false",
+            "game_specific_options": "false", "core_options_path": str(options),
+            "savefile_directory": str(private / "saves"),
+            "savestate_directory": str(private / "states"),
+            "system_directory": str(private / "system"),
+            "cache_directory": str(private / "cache"),
+            "rgui_config_directory": str(private / "config"),
+            "input_menu_toggle_gamepad_combo": "0",
+        }
+        if a.audio_driver:
+            cfg["audio_driver"] = a.audio_driver
+        write_config(private / "retroarch.cfg", cfg)
+        shutil.copy2(private / "retroarch.cfg", folder / "requested-retroarch.cfg")
+        env = os.environ.copy()
+        env.update(RETRO64_TARGET_CORE=str(core), RETRO64_PROFILE_OUT=str(trace),
+                   XDG_CONFIG_HOME=str(private / "config"), XDG_CACHE_HOME=str(private / "cache"),
+                   XDG_DATA_HOME=str(private / "data"))
+        cmd = [retroarch, "--verbose", "--config", str(private / "retroarch.cfg"),
+               "--max-frames", str(a.frames), "-L", str(proxy), str(rom)]
+        result["requested_frames"] = a.frames
+        result["warmup_frames"] = a.warmup
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        wall = time.monotonic()
+        peak = None
+        with (folder / "retroarch.log").open("w") as log:
+            p = subprocess.Popen(cmd, env=env, cwd=private, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                while p.poll() is None:
+                    sample = process_peak_kib(p.pid)
+                    if sample is not None:
+                        peak = max(peak or 0, sample)
+                    if time.monotonic() - wall > a.timeout:
+                        terminate(p)
+                        result["error"] = "timeout"
+                        break
+                    time.sleep(.1)
+            except BaseException:
+                terminate(p)
+                raise
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        result.update(exit_code=p.returncode, wall_seconds=time.monotonic() - wall,
+                      process_peak_rss_sample_kib=peak,
+                      process_cpu_seconds=(after.ru_utime + after.ru_stime -
+                                           before.ru_utime - before.ru_stime))
+        result["process_cpu_percent_one_core"] = (
+            result["process_cpu_seconds"] / result["wall_seconds"] * 100)
+        if p.returncode == 0 and "error" not in result:
+            try:
+                result.update(summarize_trace(trace, a.warmup, a.frames))
+                result["status"] = "measured_pending_visual_validation"
+            except (OSError, ValueError, KeyError) as e:
+                result["error"] = str(e)
+        elif "error" not in result:
+            result["error"] = "RetroArch did not exit successfully; see retroarch.log"
+    (folder / "result.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    return result
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("rom", type=Path, help="Local authorized ROM (.z64/.n64/.v64)")
+    p.add_argument("--cases", nargs="+", choices=list(CASES),
+                   default=["next", "parallel-glide64", "parallel-rice"])
+    p.add_argument("--frames", type=int, default=1800)
+    p.add_argument("--warmup", type=int, default=300)
+    p.add_argument("--repeat", type=int, default=3)
+    p.add_argument("--mode", choices=["realtime", "throughput"], default="realtime")
+    p.add_argument("--timeout", type=float, default=180)
+    p.add_argument("--video-driver", choices=["gl", "glcore"], default="gl")
+    p.add_argument("--audio-driver")
+    p.add_argument("--retroarch", default="retroarch")
+    p.add_argument("--dist", type=Path, default=DIST)
+    p.add_argument("--out", type=Path)
+    a = p.parse_args()
+    if not 0 <= a.warmup <= a.frames - 2 or not 1 <= a.repeat <= 20 or a.timeout <= 0:
+        p.error("Invalid frames, warmup, repeat or timeout.")
+    if len(set(a.cases)) != len(a.cases):
+        p.error("Duplicate cases.")
+    a.rom = a.rom.resolve()
+    if not a.rom.is_file() or a.rom.suffix.lower() not in {".z64", ".n64", ".v64"}:
+        p.error("Provide an authorized local N64 ROM (z64/n64/v64).")
+    a.dist = a.dist.resolve()
+    retroarch = shutil.which(a.retroarch)
+    if not retroarch:
+        p.error("RetroArch not found.")
+    retroarch = str(Path(retroarch).resolve())
+    help_result = subprocess.run([retroarch, "--help"], capture_output=True, text=True, timeout=20)
+    if "--max-frames" not in help_result.stdout + help_result.stderr:
+        p.error("This RetroArch build does not advertise --max-frames.")
+    proxy = a.dist / "retro64_profiler_libretro.so"
+    case_paths = [(label, a.dist / CASES[label][0], ROOT / "profiles" / CASES[label][1])
+                  for label in a.cases]
+    for path in [proxy, *(core for _, core, _ in case_paths)]:
+        if not path.is_file():
+            p.error(f"Missing core: {path}")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    output = (a.out or ROOT / "results" / stamp).resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    version = subprocess.run([retroarch, "--version"], capture_output=True, text=True, timeout=20)
+    metadata = {"rom_sha256": digest(a.rom), "rom_filename": a.rom.name,
+                "retroarch_version": version.stdout + version.stderr, "proxy_sha256": digest(proxy),
+                "hardware": collect(), "mode": a.mode,
+                "warning": "Boot/attract sequence without scripted input. Requested options may differ from effective settings."}
+    (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    results = []
+    for repeat in range(1, a.repeat + 1):
+        # Rotate order to reduce temperature and cache-order bias.
+        offset = (repeat - 1) % len(case_paths)
+        for label, core, profile in case_paths[offset:] + case_paths[:offset]:
+            print(f"[{repeat}/{a.repeat}] {label}", flush=True)
+            r = run_case(a, label, repeat, output, core, profile, proxy, retroarch)
+            results.append(r)
+            print(r["status"], r.get("retro_run_hz"), r.get("error", ""), flush=True)
+            (output / "results.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+    columns = list(dict.fromkeys(k for r in results for k in r))
+    with (output / "summary.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(results)
+    print("Results:", output)
+    return 0 if all(r["status"].startswith("measured_") for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
