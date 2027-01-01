@@ -1,1 +1,1 @@
-feat(retro64): candidato 0.8.0 com SSA multibloco, alocação global guiada e auditoria ampliada
+perf(retro64): recuperar base 0.5.0 e integrar conversao RGBA16 validada (0.5.1)

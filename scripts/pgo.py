@@ -10,14 +10,16 @@ PROFILES=WORK/"profiles"
 STATE=WORK/"training.json"
 TRAIN_RUNS=WORK/"training-runs.json"
 TRAIN_BINARY=build.DIST/"retro64_pgo_train_libretro.so"
+def patch_files():
+    return [optimize.MANIFEST,*[optimize.NEW_MANIFESTS[k] for k in build.NEW_GROUPS["optimized"]]]
 def fingerprint():
-    manifests=[optimize.MANIFEST,*optimize.NEW_MANIFESTS.values()]
+    manifests=patch_files()
     return {"commit":json.loads(build.LOCK.read_text())["next"]["commit"],
             "patches":{p.name:build.sha256(p) for p in manifests},
             "gcc":subprocess.check_output(["gcc","--version"],text=True).splitlines()[0],
             "g++":subprocess.check_output(["g++","--version"],text=True).splitlines()[0],
             "tree":str(TREE), "profile_dir":str(PROFILES),
-            "flags":["HAVE_PARALLEL_RSP=1","R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU"]}
+            "flags":["HAVE_PARALLEL_RSP=0"]}
 def train(a,ident):
     if not STATE.is_file() or json.loads(STATE.read_text())!=ident or not TRAIN_BINARY.is_file():
         raise RuntimeError("Training binary/source mismatch; generate first.")
@@ -70,6 +72,7 @@ def main():
     p.add_argument("--video-driver",default="gl")
     p.add_argument("--rsp",action="store_true",help="Train ParaLLEl-RSP instead of HLE")
     a=p.parse_args()
+    if a.rsp: p.error("Recovery PGO is restricted to historical 0.5 HLE.")
     if platform.system()!="Linux" or platform.machine()!="x86_64" or not 1<=a.jobs<=128:
         p.error("Linux x86-64, jobs 1..128 required")
     # Profile paths are embedded in the generated binary. Do not allow Docker,
@@ -92,7 +95,7 @@ def main():
         build.run(["git","archive","--format=tar","-o",str(archive),ident["commit"]],cwd=src)
         build.run(["tar","-xf",str(archive),"-C",str(TREE)])
         archive.unlink()
-        optimize.apply_many(TREE,ident["commit"],[optimize.MANIFEST,*optimize.NEW_MANIFESTS.values()])
+        optimize.apply_many(TREE,ident["commit"],patch_files())
         make=TREE/"Makefile"
         s=make.read_text()
         assert s.count("CPUOPTS += -fcommon")==1
@@ -107,8 +110,6 @@ def main():
         label="pgo-use"
     opts=["platform=unix",*spec["flags"],"GIT_VERSION="+ident["commit"][:7],
           "CC=gcc","CXX=g++","R64_PROFILE_FLAGS="+flag]
-    opts[opts.index("HAVE_PARALLEL_RSP=0")]="HAVE_PARALLEL_RSP=1"
-    opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU")
     binary=build.compile_core(TREE,spec,opts,a.jobs,label)
     dst=build.DIST/("retro64_pgo_train_libretro.so" if a.phase=="generate" else "retro64_pgo_libretro.so")
     shutil.copy2(binary,dst)

@@ -22,6 +22,9 @@ NEW_MANIFESTS = {k: MANIFEST.with_name(k + ("020.json" if k in BASE_GROUPS else 
 NEW_MANIFESTS.update({k: MANIFEST.with_name(k + ".json") for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS})
 
 
+NEW_MANIFESTS["fbconv051"] = MANIFEST.with_name("fbconv051.json")
+
+
 def apply_many(tree, commit, manifest_paths):
     originals, prepared = {}, {}
     for manifest_path in manifest_paths:

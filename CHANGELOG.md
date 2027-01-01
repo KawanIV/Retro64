@@ -1,3 +1,19 @@
+# 0.5.1 — candidato RGBA16 (2027-01-01)
+
+- Base histórica 0.5.0 Recovery R1, sem integrar SSA experimental da 0.8.
+- Especialização da conversão RGBA5551 por cópia, preservando todos os modos de dithering, hack Paper Mario, alpha e layout de RDRAM.
+- Testes locais do usuário: 3.840 casos de equivalência sem diferença; 120/120 checkpoints RAM da candidata iguais à referência Next.
+- 12 comparações pareadas: média de throughput +2,33%, mediana dos deltas pareados +3,75%; candidata mais rápida em 10/12. Duas rodadas com latência elevada; ganho médio ainda a confirmar.
+- Validação visual e compatibilidade multijogo pendentes. Não é promoção definitiva de estabilidade.
+- Build padrão comparison-051 gera Next, 0.5.0 e a candidata separadamente. Manifestos das versões históricas e ferramentas de diagnóstico preservados.
+
+# Recovery R1 — base 0.5.0
+
+- Restaurada a pilha exata de 18 grupos e flags históricas da 0.5.0.
+- Preservadas variantes 0.6/0.7.2/0.8 e auditoria das versões compatíveis.
+- A/A explícito, ordem aleatória balanceada, input neutro, relatório pareado, seis ablações leave-one-out e comando único de recuperação.
+- Nenhuma alteração de algoritmo de emulação; sem ganho novo alegado.
+
 ## 0.8.0 — candidato experimental
 - SSA nativo multibloco em caminhos de queda sequencial que atravessam alvos de salto.
 - Intervalos GPR globais por versões SSA, usos Phi nas arestas e cores como preferências da alocação nativa; 14 GPRs disponíveis.

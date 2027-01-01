@@ -15,6 +15,7 @@
 #include <stdatomic.h>
 #include <locale.h>
 #include <errno.h>
+#include <string.h>
 
 struct retro_game_info;
 struct retro_system_info;
@@ -81,7 +82,17 @@ void retro_set_environment(env_cb cb) {
     ((void (*)(env_cb))symbol("retro_set_environment"))(cb);
 }
 FWD_VOID(retro_set_input_poll, (poll_cb cb), (cb))
-FWD_VOID(retro_set_input_state, (input_cb cb), (cb))
+/* Neutral input makes boot/attract runs independent of physical controllers.
+ * Keep normal forwarding for manual play and old workflows. */
+static int16_t neutral_input(unsigned port, unsigned device, unsigned index, unsigned id) {
+    (void)port; (void)device; (void)index; (void)id;
+    return 0;
+}
+void retro_set_input_state(input_cb cb) {
+    const char *mode = getenv("RETRO64_NEUTRAL_INPUT");
+    ((void (*)(input_cb))symbol("retro_set_input_state"))(
+        mode && strcmp(mode, "1") == 0 ? neutral_input : cb);
+}
 FWD_RET(unsigned, retro_api_version, (void), ())
 FWD_VOID(retro_get_system_info, (struct retro_system_info *info), (info))
 FWD_VOID(retro_set_controller_port_device, (unsigned port, unsigned device), (port, device))

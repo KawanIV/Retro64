@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import optimize
 from benchmark import verify_optimized_build
+from build import NEW_GROUPS, variant_args
 
 MANIFEST = json.loads(optimize.MANIFEST.read_text())
 FILES = {Path(k).name: v for k, v in MANIFEST["files"].items()}
@@ -53,11 +54,11 @@ class OptimizationTests(unittest.TestCase):
             (d / "build-manifest.json").write_text(json.dumps({"retro64": {"identical_to": "mupen64plus_next_libretro.so"}}))
             with self.assertRaisesRegex(ValueError, "stale"):
                 verify_optimized_build(d, ["retro64-optimized"])
-            item = {"variant": "optimized", "make_args":["HAVE_PARALLEL_RSP=1","R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU"], "commit": MANIFEST["commit"],
+            item = {"variant": "optimized", "make_args":variant_args("optimized",MANIFEST["commit"]), "commit": MANIFEST["commit"],
                     "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                     "optimization_patch_sha256": hashlib.sha256(optimize.MANIFEST.read_bytes()).hexdigest(),
                     "geometry_patch_sha256": None,
-                    "shader_patch_sha256": None, **{k + "_patch_sha256": hashlib.sha256(v.read_bytes()).hexdigest() for k,v in optimize.NEW_MANIFESTS.items()}}
+                    "shader_patch_sha256": None, **{k + "_patch_sha256": hashlib.sha256(v.read_bytes()).hexdigest() if k in NEW_GROUPS["optimized"] else None for k,v in optimize.NEW_MANIFESTS.items()}}
             (d / "build-manifest.json").write_text(json.dumps({"retro64": item}))
             self.assertIsNotNone(verify_optimized_build(d, ["retro64-optimized"]))
             binary.write_bytes(b"changed")

@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import resource
+import random
 import re
 import shutil
 import signal
@@ -19,12 +20,12 @@ import tempfile
 import time
 from hardware import collect
 from validate import compare_states, qualify_performance
-from build import VARIANTS, NEW_GROUPS
+from build import VARIANTS, NEW_GROUPS, variant_args
 from optimize import NEW_MANIFESTS, BASE_GROUPS, ADVANCED_GROUPS, DEEP_GROUPS, NEXT_GROUPS, FINAL_GROUPS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-AUDIT_CASES={"retro64","retro64-optimized","retro64-ssa-eager","retro64-ssa072","retro64-ssa080","retro64-072","retro64-072-eager","retro64-adaptive","retro64-optimized-instrumented","retro64-lto"}
+AUDIT_CASES={"retro64-080-experimental","retro64-ssa-eager","retro64-ssa072","retro64-ssa080","retro64-072","retro64-072-eager","retro64-adaptive"}
 CASES = {
     "next": ("mupen64plus_next_libretro.so", "next.opt"),
     "retro64": ("retro64_libretro.so", "next.opt"),
@@ -35,6 +36,8 @@ CASES = {
     "retro64-014-instrumented": ("retro64_014_instrumented_libretro.so", "next-internal.opt"),
     "retro64-optimized": ("retro64_libretro.so", "next-internal.opt"),
     "retro64-optimized-instrumented": ("retro64_optimized_instrumented_libretro.so", "next-internal.opt"),
+    "retro64-fbconv": ("retro64_fbconv_libretro.so", "next-internal.opt"),
+    "retro64-without-gl-state-instrumented": ("retro64_without_gl_state_instrumented_libretro.so", "next-internal.opt"),
     "retro64-instrumented": ("retro64_instrumented_libretro.so", "next-internal.opt"),
     "parallel-glide64": ("parallel_n64_libretro.so", "parallel-glide64.opt"),
     "parallel-rice": ("parallel_n64_libretro.so", "parallel-rice.opt"),
@@ -49,6 +52,10 @@ CASES = {
     "retro64-ssa-eager": ("retro64_ssa_eager_libretro.so", "next-internal.opt"),
     "retro64-tier060-rsp": ("retro64_tier060_libretro.so", "next-rsp.opt"),
     "retro64-adaptive": ("retro64_adaptive_libretro.so", "next-internal.opt"),
+    "retro64-050-aa": ("retro64_libretro.so", "next-internal.opt"),
+    "retro64-060": ("retro64_060_libretro.so", "next-internal.opt"),
+    "retro64-080-experimental": ("retro64_080_experimental_libretro.so", "next-internal.opt"),
+    **{"retro64-without-" + k: ("retro64_without_" + k + "_libretro.so", "next-internal.opt") for k in NEXT_GROUPS},
     "retro64-050": ("retro64_050_libretro.so", "next-internal.opt"),
     "next-rsp-reference": ("retro64_rsp_reference_libretro.so", "next-rsp.opt"),
     "retro64-rsp": ("retro64_rsp_libretro.so", "next-rsp.opt"),
@@ -66,15 +73,19 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def verify_optimized_build(dist, labels):
+def verify_optimized_build(dist, labels, aa_control=False):
     """Reject stale binaries, incomplete patch combinations and mixed toolchains."""
     names = {"retro64": "optimized", "retro64-optimized": "optimized",
              "retro64-014": "reference-014", "retro64-015": "reference-015",
              "retro64-geometry": "geometry", "retro64-shader": "shader",
              "retro64-014-instrumented": "reference-014-instrumented",
              "retro64-optimized-instrumented": "optimized-instrumented",
+             "retro64-fbconv": "candidate-fbconv",
+             "retro64-without-gl-state-instrumented": "without-gl-state-instrumented",
              "retro64-lto": "optimized-lto"}
     names.update({"retro64-072":"reference-072","retro64-072-eager":"reference-072-eager","retro64-071":"reference-071","retro64-060-eager":"reference-060-eager","retro64-safe":"safe-cpu","retro64-ssa-eager":"ssa-eager","retro64-tier060-rsp":"tier060","retro64-adaptive":"adaptive-cpu","retro64-050":"reference-050","next-rsp-reference":"reference-rsp","retro64-rsp":"optimized-rsp"})
+    names.update({"retro64-050-aa":"optimized","retro64-060":"reference-060","retro64-080-experimental":"experimental-080"})
+    names.update({"retro64-without-" + k: "without-" + k for k in NEXT_GROUPS})
     names["retro64-040"]="reference-040"
     names["retro64-030"]="reference-030"
     names.update({"retro64-" + k: k for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS})
@@ -86,7 +97,7 @@ def verify_optimized_build(dist, labels):
     pgo = None
     if "retro64-pgo" in labels:
         pgo=json.loads((dist/"pgo-manifest.json").read_text())
-        paths=[ROOT/"optimization"/"edits.json",*NEW_MANIFESTS.values()]
+        paths=[ROOT/"optimization"/"edits.json",*[NEW_MANIFESTS[k] for k in NEW_GROUPS["optimized"]]]
         if (pgo.get("sha256")!=digest(dist/CASES["retro64-pgo"][0]) or
             pgo.get("patches")!={p.name:digest(p) for p in paths} or
             pgo.get("commit")!=json.loads((ROOT/"sources.lock.json").read_text())["next"]["commit"]):
@@ -108,10 +119,7 @@ def verify_optimized_build(dist, labels):
         if (item.get("variant") != variant or item.get("commit") != commit or
                 item.get("optimization_patch_sha256") != (patch_hash if VARIANTS[variant][2] else None) or
                 any(item.get(k + "_patch_sha256") != (digest(v) if k in NEW_GROUPS.get(variant, ()) else None) for k,v in NEW_MANIFESTS.items()) or
-                (variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "reference-072", "reference-072-eager", "reference-071", "reference-060-eager", "optimized-lto", "optimized-instrumented") and "HAVE_PARALLEL_RSP=1" not in item.get("make_args", [])) or
-                (variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","ssa070","ssa071","ssa072","ssa080","reference-072","reference-071","optimized-lto","optimized-instrumented") and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU" not in item.get("make_args", [])) or
-                (variant in ("ssa-eager","reference-072-eager","reference-060-eager") and "R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER" not in item.get("make_args", [])) or
-                (variant == "optimized-lto" and "HAVE_LTCG=1" not in item.get("make_args", [])) or
+                item.get("make_args") != variant_args(variant, commit) or
                 item.get("geometry_patch_sha256") != (geo_hash if geo else None) or
                 item.get("shader_patch_sha256") != (shader_hash if shader else None) or
                 item.get("instrumentation_patch_sha256") != (ins_hash if ins else None) or
@@ -134,7 +142,10 @@ def verify_optimized_build(dist, labels):
             binaries[label] = item.get("sha256")
     if len(compilers) > 1:
         raise ValueError("Reference and candidate use different recorded compilers; rebuild comparison.")
-    if len(set(binaries.values())) != len(binaries):
+    if aa_control:
+        if set(labels) != {"retro64-optimized","retro64-050-aa"} or len(set(binaries.values())) != 1:
+            raise ValueError("A/A requires exactly the two 0.5 labels with identical binary hashes.")
+    elif len(set(binaries.values())) != len(binaries):
         raise ValueError("Comparison contains identical core hashes; use distinct variants.")
     if pgo: manifest["pgo"] = pgo
     return manifest
@@ -307,11 +318,15 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
                    RETRO64_PROFILE_DONE=str(done),
                    XDG_CONFIG_HOME=str(private / "config"), XDG_CACHE_HOME=str(private / "cache"),
                    XDG_DATA_HOME=str(private / "data"))
+        env.pop("RETRO64_NEUTRAL_INPUT", None)
+        if a.neutral_input:
+            env["RETRO64_NEUTRAL_INPUT"]="1"
         env.pop("RETRO64_INTERNAL_PROFILE_OUT", None)
         env.pop("RETRO64_INTERNAL_WARMUP", None)
         env.pop("RETRO64_VALIDATE_STATE_OUT", None)
         env.pop("RETRO64_VALIDATE_STATE_INTERVAL", None)
         env.pop("RETRO64_SSA_AUDIT", None)
+        env.pop("RETRO64_SSA_TRACE", None)
         env.pop("RETRO64_SSA_GLOBAL", None)  # benchmark the actual manifest policy
         if a.ssa_audit and label in AUDIT_CASES:
             env["RETRO64_SSA_AUDIT"]="1"
@@ -320,7 +335,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
             env["RETRO64_VALIDATE_STATE_OUT"] = str(folder / "state.csv")
             env["RETRO64_VALIDATE_STATE_INTERVAL"] = str(a.state_interval)
             result["state_validation"] = True
-        if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
+        if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented", "retro64-without-gl-state-instrumented"}:
             env["RETRO64_INTERNAL_PROFILE_OUT"] = str(folder / "internal.json")
             env["RETRO64_INTERNAL_WARMUP"] = str(a.warmup)
         cmd = [retroarch, "--verbose", "--config", str(private / "retroarch.cfg"),
@@ -378,7 +393,7 @@ def run_case(a, label, repetition, output, core, profile, proxy, retroarch):
             else:
                 try:
                     result.update(summarize_trace(trace, a.warmup, a.frames))
-                    if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented"}:
+                    if label in {"retro64-instrumented", "retro64-014-instrumented", "retro64-optimized-instrumented", "retro64-without-gl-state-instrumented"}:
                         result.update(summarize_internal(folder / "internal.json", a.warmup, a.frames))
                     result["status"] = "measured_pending_visual_validation"
                 except (OSError, ValueError, KeyError) as e:
@@ -418,6 +433,9 @@ def main():
     p.add_argument("rom", type=Path, help="Local authorized ROM (.z64/.n64/.v64)")
     p.add_argument("--cases", nargs="+", choices=list(CASES),
                    default=["next-internal-reference", "retro64-optimized"])
+    p.add_argument("--neutral-input", action="store_true", help="Force all core input queries to zero (boot/attract only)")
+    p.add_argument("--aa-control", action="store_true", help="Only compare the two identical 0.5.0 labels to estimate noise")
+    p.add_argument("--order-seed", type=int, help="Seed for randomized balanced order across repetitions")
     p.add_argument("--validate-state", action="store_true", help="Hash system RAM at fixed calls; separate correctness run, not a speed benchmark")
     p.add_argument("--state-interval", type=int, default=300)
     p.add_argument("--ssa-audit", action="store_true", help="Run independent scalar versus native SSA at every native region (diagnostic only; requires --validate-state)")
@@ -440,6 +458,10 @@ def main():
         p.error("Invalid frames, warmup, repeat or timeout.")
     if len(set(a.cases)) != len(a.cases):
         p.error("Duplicate cases.")
+    if "retro64-050-aa" in a.cases and not a.aa_control:
+        p.error("A/A alias requires --aa-control.")
+    if a.aa_control and (set(a.cases) != {"retro64-optimized","retro64-050-aa"} or a.validate_state or a.ssa_audit or a.validation_results):
+        p.error("A/A is a separate noise measurement; use only retro64-optimized and retro64-050-aa.")
     a.rom = a.rom.resolve()
     if not a.rom.is_file() or a.rom.suffix.lower() not in {".z64", ".n64", ".v64"}:
         p.error("Provide an authorized local N64 ROM (z64/n64/v64).")
@@ -458,7 +480,7 @@ def main():
         if not path.is_file():
             p.error(f"Missing core: {path}")
     try:
-        build_manifest = verify_optimized_build(a.dist, a.cases)
+        build_manifest = verify_optimized_build(a.dist, a.cases, a.aa_control)
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     if a.ssa_audit and (not a.validate_state or not set(a.cases)&AUDIT_CASES):
@@ -469,7 +491,7 @@ def main():
     if a.validation_results:
         try:
             qualification=qualify_performance(a.validation_results,
-                {"rom_sha256":digest(a.rom),"proxy_sha256":digest(proxy)},
+                {"rom_sha256":digest(a.rom),"proxy_sha256":digest(proxy),"neutral_input":a.neutral_input},
                 [(label,digest(core),digest(profile)) for label,core,profile in case_paths],
                 a.validation_baseline)
         except (OSError,ValueError,KeyError) as exc:
@@ -481,15 +503,23 @@ def main():
     metadata = {"rom_sha256": digest(a.rom), "rom_filename": a.rom.name,
                 "retroarch_version": version.stdout + version.stderr, "proxy_sha256": digest(proxy),
                 "hardware": collect(), "mode": a.mode, "state_validation": a.validate_state, "ssa_audit": a.ssa_audit, "state_interval": a.state_interval if a.validate_state else None,
-                "warning": "Boot/attract sequence without scripted input. Requested options may differ from effective settings."}
+                "neutral_input": a.neutral_input, "aa_control": a.aa_control, "order_seed": a.order_seed, "requested_repeats": a.repeat, "requested_frames": a.frames, "warmup_frames": a.warmup, "video_driver": a.video_driver, "audio_driver": a.audio_driver, "warning": "Boot/attract sequence with neutral input." if a.neutral_input else "Boot/attract sequence without scripted input; physical input is forwarded."}
     if build_manifest is not None:
         (output / "build-manifest.json").write_text(json.dumps(build_manifest, indent=2) + "\n")
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     results = []
-    for repeat in range(1, a.repeat + 1):
-        # Rotate order to reduce temperature and cache-order bias.
-        offset = (repeat - 1) % len(case_paths)
-        for label, core, profile in case_paths[offset:] + case_paths[:offset]:
+    # Balanced rotations, randomized in blocks (AB/BA for two cases).
+    orders=[]
+    rng=random.Random(a.order_seed)
+    for first in range(0,a.repeat,len(case_paths)):
+        offsets=list(range(len(case_paths)))
+        if a.order_seed is not None:
+            rng.shuffle(offsets)
+        orders.extend(case_paths[i:]+case_paths[:i] for i in offsets)
+    metadata["execution_order"]=[[label for label,_,_ in row] for row in orders[:a.repeat]]
+    (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    for repeat,order in enumerate(orders[:a.repeat],1):
+        for label, core, profile in order:
             print(f"[{repeat}/{a.repeat}] {label}", flush=True)
             r = run_case(a, label, repeat, output, core, profile, proxy, retroarch)
             if qualification:

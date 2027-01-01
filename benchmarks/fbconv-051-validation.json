@@ -1,0 +1,80 @@
+{
+  "scope": "Reported user test, Super Mario 64 (USA), neutral input; not visual qualification or universal compatibility",
+  "upstream_commit": "8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+  "candidate_patch_sha256": "b883243e4b0685e2ebcf5a974a4908a2df77bf43d41050d58b93dfd22a7b3af3",
+  "baseline_core_sha256": "b6dec948abd585a6c2754e6055d19f18fb427690d5a8825a27d6d4e323c54eb7",
+  "candidate_core_sha256": "c98f97ea3ed82b5cb792fa24b088ea6682326bc16dc964dc7c800f4ad9a94279",
+  "differential_cases": 3840,
+  "differential_differences": 0,
+  "ram_checkpoint_comparisons_candidate": 120,
+  "ram_checkpoint_differences_candidate": 0,
+  "visual_status": "not_tested",
+  "paired_repeats": 12,
+  "mean_baseline_hz": 1049.3996318376464,
+  "mean_candidate_hz": 1073.8577572686406,
+  "mean_throughput_gain_percent": 2.3306779122996835,
+  "median_paired_delta_percent": 3.75252544775464,
+  "candidate_wins": 10,
+  "pairs": [
+    {
+      "repeat": 1,
+      "baseline_hz": 1040.39375690996,
+      "candidate_hz": 1113.113119929854
+    },
+    {
+      "repeat": 2,
+      "baseline_hz": 1058.9264345908928,
+      "candidate_hz": 1100.1332313432927
+    },
+    {
+      "repeat": 3,
+      "baseline_hz": 1045.1029765762974,
+      "candidate_hz": 1102.142697758179
+    },
+    {
+      "repeat": 4,
+      "baseline_hz": 1057.1219744376772,
+      "candidate_hz": 1090.2545006360149
+    },
+    {
+      "repeat": 5,
+      "baseline_hz": 1020.7997012198487,
+      "candidate_hz": 972.5296550386643
+    },
+    {
+      "repeat": 6,
+      "baseline_hz": 1045.3164813743151,
+      "candidate_hz": 798.7000619505375
+    },
+    {
+      "repeat": 7,
+      "baseline_hz": 1091.51905164383,
+      "candidate_hz": 1112.0998388925836
+    },
+    {
+      "repeat": 8,
+      "baseline_hz": 1061.8387584964717,
+      "candidate_hz": 1123.3518997695435
+    },
+    {
+      "repeat": 9,
+      "baseline_hz": 1027.5826568487232,
+      "candidate_hz": 1129.998681409638
+    },
+    {
+      "repeat": 10,
+      "baseline_hz": 989.6693321855375,
+      "candidate_hz": 1138.3997439154773
+    },
+    {
+      "repeat": 11,
+      "baseline_hz": 1077.8121079220384,
+      "candidate_hz": 1089.9484102616202
+    },
+    {
+      "repeat": 12,
+      "baseline_hz": 1076.7123498461658,
+      "candidate_hz": 1115.6212463182828
+    }
+  ]
+}

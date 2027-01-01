@@ -93,6 +93,8 @@ def qualify_performance(validation_root, perf_meta, perf_cases, baseline):
         raise ValueError("Audit-enabled state run is diagnostic; validate the exact non-audit mode before speed tests")
     if not all(meta.get(k) and meta.get(k)==perf_meta.get(k) for k in ("rom_sha256","proxy_sha256")):
         raise ValueError("Validation ROM/proxy differs from benchmark")
+    if bool(meta.get("neutral_input")) != bool(perf_meta.get("neutral_input")):
+        raise ValueError("Validation input policy differs from benchmark")
     report=compare_states(validation_root,baseline)
     qualified=report.get("case_qualification",{})
     rows=json.loads((validation_root/"results.json").read_text())

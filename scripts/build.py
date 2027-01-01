@@ -204,6 +204,9 @@ VARIANTS = {
     **{k + "030": (k + "030", "retro64_" + k + "030_libretro.so", True, False, False, False) for k in ADVANCED_GROUPS},
     "reference-030": ("reference-030", "retro64_030_libretro.so", True, False, False, False),
     **{k: (k, "retro64_" + k + "_libretro.so", True, False, False, False) for k in DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS},
+    **{"without-" + k: ("without-" + k, "retro64_without_" + k + "_libretro.so", True, False, False, False) for k in NEXT_GROUPS},
+    "reference-060": ("reference-060", "retro64_060_libretro.so", True, False, False, False),
+    "experimental-080": ("experimental-080", "retro64_080_experimental_libretro.so", True, False, False, False),
     "reference-050": ("reference-050", "retro64_050_libretro.so", True, False, False, False),
     "reference-rsp": ("reference-rsp", "retro64_rsp_reference_libretro.so", False, False, False, False),
     "safe-cpu": ("safe-cpu", "retro64_safe_libretro.so", True, False, False, False),
@@ -219,10 +222,12 @@ VARIANTS = {
     "instrumented": ("instrumented", "retro64_instrumented_libretro.so", False, False, False, True),
     "reference-014-instrumented": ("reference-014-instrumented", "retro64_014_instrumented_libretro.so", True, False, False, True),
     "optimized-instrumented": ("optimized-instrumented", "retro64_optimized_instrumented_libretro.so", True, False, False, True),
+    "candidate-fbconv": ("candidate-fbconv", "retro64_fbconv_libretro.so", True, False, False, False),
+    "without-gl-state-instrumented": ("without-gl-state-instrumented", "retro64_without_gl_state_instrumented_libretro.so", False, False, False, True),
 }
 
 
-NEW_GROUPS = {v: tuple(NEW_MANIFESTS) for v in ("optimized", "optimized-instrumented", "optimized-lto", "optimized-rsp", "adaptive-cpu", "safe-cpu", "ssa-eager")}
+NEW_GROUPS = {v: BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS for v in ("optimized", "optimized-instrumented", "optimized-lto", "optimized-rsp", "adaptive-cpu", "safe-cpu", "ssa-eager")}
 NEW_GROUPS.update({k + "020": (k,) for k in BASE_GROUPS})
 NEW_GROUPS["reference-020"] = BASE_GROUPS
 NEW_GROUPS["reference-030"] = BASE_GROUPS + ADVANCED_GROUPS
@@ -233,7 +238,18 @@ NEW_GROUPS["reference-071"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT
 NEW_GROUPS["reference-060-eager"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + tuple(k for k in FINAL_GROUPS if k not in ("ssa070","ssa071","ssa072","ssa080"))
 NEW_GROUPS["reference-072"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + tuple(k for k in FINAL_GROUPS if k!="ssa080")
 NEW_GROUPS["reference-072-eager"] = NEW_GROUPS["reference-072"]
+NEW_GROUPS["reference-060"] = NEW_GROUPS["reference-060-eager"]
+NEW_GROUPS["experimental-080"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + FINAL_GROUPS
+
 NEW_GROUPS["reference-050"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS
+# Recovery branch: the default core is exactly the historical 0.5.0 patch stack.
+for variant in ("optimized", "optimized-instrumented", "optimized-lto", "optimized-rsp"):
+    NEW_GROUPS[variant] = NEW_GROUPS["reference-050"]
+NEW_GROUPS["without-gl-state-instrumented"] = NEW_GROUPS["optimized-instrumented"]
+NEW_GROUPS["candidate-fbconv"] = NEW_GROUPS["optimized"] + ("fbconv051",)
+for omitted in NEXT_GROUPS:
+    NEW_GROUPS["without-" + omitted] = tuple(k for k in NEW_GROUPS["reference-050"] if k != omitted)
+
 NEW_GROUPS.update({k: BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + (k,) for k in FINAL_GROUPS})
 NEW_GROUPS["ssa060"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060")
 NEW_GROUPS["ssa070"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060","ssa060","ssa070")
@@ -242,6 +258,20 @@ NEW_GROUPS["ssa072"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS
 NEW_GROUPS["ssa080"] = NEW_GROUPS["ssa072"] + ("ssa080",)
 NEW_GROUPS["region060"] = BASE_GROUPS + ADVANCED_GROUPS + DEEP_GROUPS + NEXT_GROUPS + ("hot060","region060")
 NEW_GROUPS.update({k + "030": BASE_GROUPS + (k,) for k in ADVANCED_GROUPS})
+
+
+def variant_args(variant, commit):
+    """Canonical flags shared by build and benchmark manifest verification."""
+    opts = ["platform=unix", *SOURCES["next"]["flags"], "GIT_VERSION=" + commit[:7]]
+    if variant in ("experimental-080", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "reference-060", "reference-072", "reference-072-eager", "reference-071", "reference-060-eager"):
+        opts[opts.index("HAVE_PARALLEL_RSP=0")] = "HAVE_PARALLEL_RSP=1"
+    if variant in ("experimental-080","adaptive-cpu","hot060","region060","ssa060","ssa070","ssa071","ssa072","ssa080","reference-060","reference-072","reference-071"):
+        opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU")
+    elif variant in ("ssa-eager","reference-072-eager","reference-060-eager"):
+        opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER")
+    if variant == "optimized-lto":
+        opts.append("HAVE_LTCG=1")
+    return opts
 
 
 def build_variant(jobs, lock, offline, variant):
@@ -270,21 +300,13 @@ def build_variant(jobs, lock, offline, variant):
             dest.mkdir()
             for name in ("retro64_metrics.c", "retro64_metrics.h"):
                 shutil.copy2(ROOT / "instrumentation" / name, dest / name)
-        opts = ["platform=unix", *spec["flags"], "GIT_VERSION=" + commit[:7]]
-        if variant in ("optimized", "optimized-rsp", "reference-rsp", "tier060", "adaptive-cpu", "safe-cpu", "ssa-eager", "reference-072", "reference-072-eager", "reference-071", "reference-060-eager", "optimized-lto", "optimized-instrumented"):
-            opts[opts.index("HAVE_PARALLEL_RSP=0")] = "HAVE_PARALLEL_RSP=1"
-        if variant in ("optimized","adaptive-cpu","hot060","region060","ssa060","ssa070","ssa071","ssa072","ssa080","reference-072","reference-071","optimized-lto","optimized-instrumented"):
-            opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU")
-        elif variant in ("ssa-eager","reference-072-eager","reference-060-eager"):
-            opts.append("R64_EXTRA_FLAGS=-DRETRO64_ADAPTIVE_CPU -DRETRO64_SSA_EAGER")
-        if variant == "optimized-lto":
-            opts.append("HAVE_LTCG=1")
+        opts = variant_args(variant, commit)
         binary = compile_core(tree, spec, opts, jobs, variant)
         dest = DIST / output
         shutil.copy2(binary, dest)
         return {"sha256": sha256(dest), "commit": commit, "make_args": opts,
                 "binary": dest.name, "variant": variant,
-                "retro64_version": ("0.8.0" if "ssa080" in NEW_GROUPS.get(variant, ()) else "0.7.2" if "ssa072" in NEW_GROUPS.get(variant, ()) else "0.7.1" if "ssa071" in NEW_GROUPS.get(variant, ()) else "0.7.0" if "ssa070" in NEW_GROUPS.get(variant, ()) else "0.6.0" if any(k in FINAL_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.5.0" if any(k in NEXT_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.4.0" if any(k in DEEP_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
+                "retro64_version": ("0.5.1-candidate" if variant == "candidate-fbconv" else "0.8.0" if "ssa080" in NEW_GROUPS.get(variant, ()) else "0.7.2" if "ssa072" in NEW_GROUPS.get(variant, ()) else "0.7.1" if "ssa071" in NEW_GROUPS.get(variant, ()) else "0.7.0" if "ssa070" in NEW_GROUPS.get(variant, ()) else "0.6.0" if any(k in FINAL_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.5.0" if any(k in NEXT_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.4.0" if any(k in DEEP_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.3.0" if any(k in ADVANCED_GROUPS for k in NEW_GROUPS.get(variant, ())) else "0.2.0") if variant in NEW_GROUPS else ("0.1.5" if geo or shader else ("0.1.4" if opt else "0.1.3")),
                 **{k + "_patch_sha256": sha256(v) if k in NEW_GROUPS.get(variant, ()) else None for k,v in NEW_MANIFESTS.items()},
                 "optimization_patch_sha256": sha256(OPTIMIZATION_MANIFEST) if opt else None,
                 "geometry_patch_sha256": sha256(GEOMETRY_MANIFEST) if geo else None,
@@ -296,7 +318,7 @@ def build_variant(jobs, lock, offline, variant):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--jobs", type=int, default=2)
-    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "comparison", "isolation", "legacy-isolation", "diagnostics", "rsp-comparison", *VARIANTS], default="comparison")
+    p.add_argument("--target", choices=["all", "next", "parallel", "profiler", "comparison", "comparison-051", "isolation", "legacy-isolation", "diagnostics", "rsp-comparison", "recovery", "recovery-ablation", *VARIANTS], default="comparison-051")
     p.add_argument("--offline", action="store_true")
     a = p.parse_args()
     if not 1 <= a.jobs <= 128:
@@ -312,14 +334,17 @@ def main():
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     manifest["profiler_sha256"] = sha256(DIST / "retro64_profiler_libretro.so")
     manifest["compiler"] = run(["gcc", "--version"], capture=True).splitlines()[0]
-    names = ["next", "parallel"] if a.target == "all" else ([a.target] if a.target in SOURCES else (["next"] if a.target == "comparison" else []))
+    names = ["next", "parallel"] if a.target == "all" else ([a.target] if a.target in SOURCES else (["next"] if a.target in ("comparison", "comparison-051", "recovery") else []))
     for name in names:
         manifest[name] = build_core(name, a.jobs, lock, a.offline)
         manifest[name]["compiler"] = manifest["compiler"]
         write_json(manifest_path, manifest)
     targets = {
-        "all": ["optimized"],
+        "all": ["optimized", "candidate-fbconv"],
+        "comparison-051": ["optimized", "candidate-fbconv"],
         "comparison": ["optimized"],
+        "recovery": ["optimized", "reference-060", "reference-072"],
+        "recovery-ablation": ["without-" + k for k in NEXT_GROUPS],
         "isolation": ["reference-050", *FINAL_GROUPS, "optimized"],
         "legacy-isolation": ["reference-014", "geometry", "shader", "reference-015"],
         "diagnostics": ["instrumented", "optimized-instrumented"],
